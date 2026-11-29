@@ -7,6 +7,8 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-28
+
 First public release: splitscreen multiplayer and bots for the Nintendo 64 version of Doom 64, built on
 DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it.
 
@@ -60,3 +62,6 @@ DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it
 - Attract demo desync (fine sine table) and freezes on lift and door sounds.
 - Deathmatch dropping most sounds; one pain grunt per player at a time.
 - Features > Warp to Level crashing on 16-character map names.
+
+[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/releases/tag/v1.0.0
