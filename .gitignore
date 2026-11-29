@@ -12,3 +12,38 @@
 *.z64
 
 !doom64/WESSLIB.o
+# --- splitscreen mod ---
+# ROMs and original game data (never commit; they are extracted from the user's own ROM)
+*.z64
+*.n64
+*.v64
+*.bps
+doom64/Data/DOOM64.*
+**/extracted/
+**/iwad/
+
+# Third-party mod data (Brutal Doom 64 is user-supplied at patch time)
+*.pk3
+
+# Build outputs
+build/
+*.o
+*.out
+*.elf
+*.map
+doom64/doom64.n64
+
+# Scratch
+*.log
+__pycache__/
+*.pyc
+!doom64/WESSLIB.o
+tools/mapconv/romdata/
+tools/mapconv/out/
+toolchain/
+doom64/Data/boot6102.bin
+build*/
+!tools/patcher/data/limewar_maps.wad
+
+# Release packaging output (scripts/package_patcher.py, tools/patcher/build_exe.py)
+/dist/

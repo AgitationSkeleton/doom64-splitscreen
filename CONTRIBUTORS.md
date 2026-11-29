@@ -21,3 +21,9 @@
 * ** [Immorpher] (Doom 64 Discord: https://discord.gg/Ktxz8nz)**
 * ** [sector666] (Kex Engine Discord: https://discord.gg/4gVTcD5)**
 * ** [streams] (Discord ID: streams#3746)**
+
+## Doom 64 Splitscreen (this fork)
+
+* **Vio**: romhack author. Splitscreen multiplayer, bots, and LIMEWAR, the pack-in deathmatch levels (released as CC0, see `tools/patcher/data/LICENSE-LIMEWAR.txt`).
+* **[doom64ultra](https://github.com/thekovic/doom64ultra)** (GPL-3): the layout of the data segments in `doom64/doom64.ld` (the `ADD_DATA` macro) follows Ultra's linker script.
+* **[PsyDoom](https://github.com/BodbDearg/PsyDoom)** by Darragh Coy: the reference for the PSX Doom co-op and deathmatch rules the multiplayer follows.

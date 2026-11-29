@@ -1,0 +1,80 @@
+# Publish a release when a version tag (v1.2.3) is pushed.
+#
+# The N64 engine cannot be built here: it links the N64 SDK's libultra, which may not be redistributed or put on
+# CI. The engine binary is therefore built locally and committed for each release
+# (tools/patcher/engine/engine.bin). Its manifest names the source commit, and `release.py check` fails if
+# doom64/ changed since then. See RELEASING.md.
+#
+# No secrets other than the automatic GITHUB_TOKEN. No game data is ever built, downloaded or attached.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # release.py check compares doom64/ against the engine's source commit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pre-release checks
+        run: python scripts/release.py check --tag "$GITHUB_REF_NAME"
+      - name: Patcher smoke test (no ROM needed)
+        run: |
+          python tools/patcher/patch.py --version
+          python -c "import sys; sys.path.insert(0, 'tools/patcher'); import patch; patch.load_limewar_pack()"
+      - name: Package the patcher zip
+        run: python scripts/package_patcher.py --dist dist
+      - name: Release notes from CHANGELOG.md
+        run: python scripts/release.py notes "$GITHUB_REF_NAME" > dist/RELEASE_NOTES.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/
+
+  exe:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the one-file Windows patcher
+        run: |
+          python -m pip install "pyinstaller==6.11.1"
+          python tools/patcher/build_exe.py --dist dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: dist/*.exe
+
+  publish:
+    needs: [package, exe]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write             # create the release; nothing else
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Doom 64 Splitscreen $GITHUB_REF_NAME" \
+            --notes-file dist/RELEASE_NOTES.md \
+            --verify-tag \
+            dist/*.zip dist/*.exe
