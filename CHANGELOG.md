@@ -7,6 +7,8 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-28
+
 ### Changed
 
 - Patching takes under a minute instead of over ten: the multiplayer starts and deathmatch items for the original
@@ -69,5 +71,6 @@ DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it
 - Deathmatch dropping most sounds; one pain grunt per player at a time.
 - Features > Warp to Level crashing on 16-character map names.
 
-[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/releases/tag/v1.0.0
