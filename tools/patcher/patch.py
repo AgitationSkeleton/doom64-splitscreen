@@ -207,6 +207,16 @@ class _Progress:
                      "Adding multiplayer starts to the original maps")
 
 
+def load_original_things():
+    """The precomputed multiplayer starts and items for the original maps (data/original_things.json, made by
+    make_original_things.py), or None: the patcher then places them itself, which takes minutes."""
+    try:
+        with open(os.path.join(HERE, "data", "original_things.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def build_rom(rom_path, out_path, limewar=True, bd64_dir=None, log=print, progress=None, keep_temp=False):
     """Build the patched ROM. Raises PatchError on user-fixable problems. Returns a summary string.
 
@@ -236,7 +246,8 @@ def build_rom(rom_path, out_path, limewar=True, bd64_dir=None, log=print, progre
         from mapconv import api
         built = os.path.join(work, "DOOM64_built.WAD")
         p.set(10, "Adding multiplayer starts to the original maps" if not bd64_dir else "Converting Brutal Doom 64 maps")
-        api.build_wad(os.path.join(work, "DOOM64.WAD"), built, None, bd64_dir, log=p.line)
+        api.build_wad(os.path.join(work, "DOOM64.WAD"), built, None, bd64_dir, log=p.line,
+                      original_things=load_original_things())
         if lw:
             log("LIMEWAR: adding MAP40-MAP50 (levels by Vio)")
             add_limewar(built, *lw)

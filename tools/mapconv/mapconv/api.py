@@ -248,9 +248,11 @@ def mpinfo_text(metas, include_doom64=False):
 
 
 def build_wad(original_wad, out_path, limewar_wad=None, bd64_dir=None, outdir=None, place_original_starts=True,
-              preview=False, log=print, dm_items=True):
+              preview=False, log=print, dm_items=True, original_things=None):
     """Write a new N64 DOOM64.WAD: original lumps, original MAP01-MAP32 with multiplayer starts
-    added (MAP33 untouched), converted maps inserted after MAP33, plus an MPINFO lump."""
+    added (MAP33 untouched), converted maps inserted after MAP33, plus an MPINFO lump.
+    original_things: precomputed changes for the original maps (origthings.make); a map they do not match is
+    computed as usual."""
     d64 = D64Data(original_wad)
     wad = Wad.load(original_wad, n64=True)
     metas = []
@@ -280,6 +282,15 @@ def build_wad(original_wad, out_path, limewar_wad=None, bd64_dir=None, outdir=No
             if idx < 0:
                 continue
             m = N64Map.from_lump(wad.lumps[idx], nm)
+            pre = (original_things or {}).get("maps", {}).get(nm)
+            if pre is not None:
+                from .origthings import apply as _apply
+                if _apply(m, pre):
+                    if pre["set"] or pre["add"]:
+                        wad.lumps[idx] = m.to_lump(compress=True)
+                    log("  %s: +%d starts" % (nm, len(pre["add"])))
+                    continue
+                log("  %s: precomputed things do not match this map; placing them" % nm)
             r = _ps(m, d64=d64, mapname=nm)
             from .spawncheck import fix_starts, describe
             sfix = fix_starts(m, nm)

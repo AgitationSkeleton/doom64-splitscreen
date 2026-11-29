@@ -365,6 +365,12 @@ def selftest(rom, out, limewar, bd64):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    # the one-file Windows .exe is a windowed program: it has no console, so sys.stdout and sys.stderr are None
+    # and every print() (the patcher's progress lines, the self-test) would raise. Send them nowhere instead.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
     if tk is None:
         print("tkinter is not available in this Python. Use the console patcher: python patch.py", file=sys.stderr)
         return 1

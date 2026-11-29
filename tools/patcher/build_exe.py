@@ -40,13 +40,13 @@ def main():
         import PyInstaller  # noqa: F401
     except ImportError:
         raise SystemExit("PyInstaller is not installed: pip install pyinstaller")
-    for f in ("engine/engine.bin", "engine/manifest.json", "data/limewar_maps.wad"):
+    for f in ("engine/engine.bin", "engine/manifest.json", "data/limewar_maps.wad", "data/original_things.json"):
         if not os.path.isfile(os.path.join(HERE, f)):
             raise SystemExit("missing tools/patcher/%s" % f)
 
     sep = os.pathsep
     datas = ["engine/engine.bin%sengine" % sep, "engine/manifest.json%sengine" % sep,
-             "data/limewar_maps.wad%sdata" % sep]
+             "data/limewar_maps.wad%sdata" % sep, "data/original_things.json%sdata" % sep]
     # mapconv looks for its data in <bundle>/data (its package sits at <bundle>/mapconv)
     for f in tracked("tools/mapconv/data"):
         rel = os.path.relpath(os.path.dirname(f), "tools/mapconv")

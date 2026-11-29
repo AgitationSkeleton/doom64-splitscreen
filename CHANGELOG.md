@@ -7,6 +7,12 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+### Changed
+
+- Patching takes under a minute instead of over ten: the multiplayer starts and deathmatch items for the original
+  maps ship precomputed (`tools/patcher/data/original_things.json`). The patched ROM is byte-identical.
+
+
 ## [1.0.0] - 2026-11-28
 
 First public release: splitscreen multiplayer and bots for the Nintendo 64 version of Doom 64, built on

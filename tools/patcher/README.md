@@ -114,6 +114,21 @@ python make_limewar_pack.py --check    # exit 1 if the pack no longer matches ou
 
 `make_limewar_pack.py --convert LIMEWAR.wad` runs the converter into a temporary folder and packs the result in one step. Test a patched ROM, then commit `data/limewar_maps.wad`.
 
+### Multiplayer starts and items for the original maps
+
+`data/original_things.json` holds the co-op and deathmatch starts and the deathmatch-only items the patcher adds to
+MAP01-MAP32 (thing positions, types and flags only). Placing them takes over ten minutes of reachability analysis, so
+it is done once:
+
+```
+python make_original_things.py "Doom 64 (USA).z64"          # or a DOOM64.WAD extracted from it
+python make_original_things.py "Doom 64 (USA).z64" --check  # exit 1 if the file is out of date
+```
+
+Run it again after changing the start or item placer (`tools/mapconv/mapconv/starts.py`, `spawncheck.py`,
+`reach.py`, `clearance.py`, `dmitems.py`). Without the file, or for a map it does not match, the patcher places them
+itself.
+
 ### Tests without a visible window
 
 ```
