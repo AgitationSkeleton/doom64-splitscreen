@@ -35,6 +35,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dist", default=os.path.join(ROOT, "dist"))
     a = ap.parse_args()
+    a.dist = os.path.abspath(a.dist)   # PyInstaller runs in a scratch folder: a relative --dist would land there
     try:
         import PyInstaller  # noqa: F401
     except ImportError:
