@@ -7,6 +7,8 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-11-28
+
 ### Fixed
 
 - In 3- and 4-player splitscreen, messages in the small views ran past the view's edge and were cut off. They now
@@ -142,6 +144,7 @@ DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it
 - Deathmatch dropping most sounds; one pain grunt per player at a time.
 - Features > Warp to Level crashing on 16-character map names.
 
-[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/releases/tag/v1.0.0
