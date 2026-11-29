@@ -452,7 +452,7 @@ void PM_CheckPosition (void) // 80019F50
 */
 boolean PM_BoxCrossLine (line_t *ld) // 8001A280
 {
-	boolean		side1, side2;
+	boolean		side1 = false, side2 = false; /* [fix] uninitialised in RE: GCC garbage changed collision (demo desync) */
 
 	if (tmbbox[BOXRIGHT] <= ld->bbox[BOXLEFT]
 	||	tmbbox[BOXLEFT] >= ld->bbox[BOXRIGHT]
@@ -592,6 +592,10 @@ boolean PIT_CheckThing(mobj_t *thing) // 8001A560
 
 	if (!(thing->flags & (MF_SOLID|MF_SPECIAL|MF_SHOOTABLE) ))
 		return true;
+
+    /* [MP] Player Collision off: players walk through each other (shots still hit) */
+    if (thing->player && tmthing->player && !MP_PLAYERCOLLIDE())
+        return true;
 
 	blockdist = thing->radius + tmthing->radius;
 

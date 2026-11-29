@@ -47,3 +47,4 @@ void ST_DrawSymbol(int xpos, int ypos, int index, int color); // 8002ADEC
 // Debug
 void ST_DebugSetPrintPos(int x, int y);
 void ST_DebugPrint(const char *text, ...);
+void ST_UpdateFlashPlayer(player_t *plyr); // [MP]

@@ -589,6 +589,7 @@ void P_LoadLights(void) // 8001E29C
 
     lights = (light_t *)Z_Malloc(numlights*sizeof(light_t), PU_LEVEL, 0);
     D_memset(lights,0,numlights*sizeof(light_t));
+    MP_ResetLightTables(); /* [MP] per-view copies belonged to the last level */
 
     ml = maplights;
     l = lights;
@@ -780,6 +781,8 @@ void P_SetupLevel(int map, skill_t skill) // 8001E974
 
 	spawncount = 0;
 
+	MP_LevelStart(); // [MP] reset starts, item queue, limits
+
 	W_OpenMapWad(map);
 
 	/* note: most of this ordering is important	 */
@@ -816,6 +819,10 @@ void P_SetupLevel(int map, skill_t skill) // 8001E974
 	}
 
     P_SpawnPlayer();
+
+    I_DebugLog("[d64ss] level: map %d '%s' skill %d mode %d humans %d bots %d | sectors %d subsectors %d lines %d | zonefree %dK",
+               map, MP_MapName(map), skill, netgame, numhumans, MP_ACTIVE() ? mpsettings.bots : 0,
+               numsectors, numsubsectors, numlines, Z_FreeMemory(mainzone) >> 10);
 
     //PRINTF_D2(WHITE, 0, 27, "P_SetupLevel DONE\n");
 }

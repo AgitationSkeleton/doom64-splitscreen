@@ -529,8 +529,8 @@ int M_PasswordTicker(void) // 8000C774
         }
     }
 
-    buttons = M_ButtonResponder(ticbuttons[0]);
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = M_ButtonResponder(ticbuttons[menuplayer]);
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     if (!(buttons & (ALL_TRIG|PAD_A|PAD_B|ALL_JPAD)))
     {

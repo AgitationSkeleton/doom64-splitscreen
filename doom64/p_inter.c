@@ -121,9 +121,27 @@ boolean P_GiveAmmo (player_t *player, ammotype_t ammo, int num) // 800143E0
 ===================
 */
 
+boolean mp_keepspecial = false; /* [MP] set when a touched item must stay in the world */
+
 boolean P_GiveWeapon (player_t *player, weapontype_t weapon, boolean dropped) // 800145C0
 {
 	boolean		gaveammo, gaveweapon;
+
+	/* [MP] weapon stay: take the weapon once, leave it for everyone else */
+	if (MP_WeaponStay() && !dropped)
+	{
+		if (player->weaponowned[weapon])
+			return false;
+
+		player->weaponowned[weapon] = true;
+		player->pendingweapon = weapon;
+
+		if (weaponinfo[weapon].ammo != am_noammo)
+			P_GiveAmmo(player, weaponinfo[weapon].ammo, MP_DM() ? 5 : 2);
+
+		mp_keepspecial = true;
+		return true;
+	}
 
 	if (weaponinfo[weapon].ammo != am_noammo)
 	{	/* give one clip with a dropped weapon, two clips with a found weapon */
@@ -280,8 +298,12 @@ void P_TouchSpecialThing (mobj_t *special, mobj_t *toucher) // 80014810
 
 	sound = sfx_itemup;
 	player = toucher->player;
+	mp_keepspecial = false;
 	if (toucher->health <= 0)
 		return;						/* can happen with a sliding player corpse */
+
+	if (CTF_IsFlag(special) && CTF_Touch(special, toucher))
+		return;						/* [MP] Capture the Flag: flags are not demon keys (mp_ctf.c) */
 
     message = NULL;
 
@@ -468,31 +490,37 @@ void P_TouchSpecialThing (mobj_t *special, mobj_t *toucher) // 80014810
     /* leave cards for everyone */
     /* */
 	case MT_ITEM_BLUECARDKEY:
+		mp_keepspecial = MP_ACTIVE(); /* [MP] keys stay for everyone */
 		if (!player->cards[it_bluecard])
 			message = "You pick up a blue keycard.";
 		P_GiveCard(player, it_bluecard);
 		break;
     case MT_ITEM_REDCARDKEY:
+		mp_keepspecial = MP_ACTIVE();
 		if (!player->cards[it_redcard])
 			message = "You pick up a red keycard.";
 		P_GiveCard(player, it_redcard);
 		break;
 	case MT_ITEM_YELLOWCARDKEY:
+		mp_keepspecial = MP_ACTIVE();
 		if (!player->cards[it_yellowcard])
 			message = "You pick up a yellow keycard.";
 		P_GiveCard(player, it_yellowcard);
 		break;
 	case MT_ITEM_BLUESKULLKEY:
+		mp_keepspecial = MP_ACTIVE();
 		if (!player->cards[it_blueskull])
 			message = "You pick up a blue skull key.";
 		P_GiveCard(player, it_blueskull);
 		break;
     case MT_ITEM_REDSKULLKEY:
+		mp_keepspecial = MP_ACTIVE();
 		if (!player->cards[it_redskull])
 			message = "You pick up a red skull key.";
 		P_GiveCard(player, it_redskull);
 		break;
 	case MT_ITEM_YELLOWSKULLKEY:
+		mp_keepspecial = MP_ACTIVE();
 		if (!player->cards[it_yellowskull])
 			message = "You pick up a yellow skull key.";
 		P_GiveCard(player, it_yellowskull);
@@ -588,7 +616,7 @@ void P_TouchSpecialThing (mobj_t *special, mobj_t *toucher) // 80014810
 		break;
 	}
 
-    if (message)
+    if (message && !CTF_MessageLocked(player)) /* [MP] a CTF announcement takes precedence */
     {
         player->message = message;
         player->messagetic = MSGTICS;
@@ -600,11 +628,32 @@ void P_TouchSpecialThing (mobj_t *special, mobj_t *toucher) // 80014810
     if (special->flags & MF_COUNTSECRET)
         player->secretcount++;
 
+	if (mp_keepspecial)
+	{
+		/* [MP] weapon stay / shared keys: item stays, no trigger re-fire */
+		mp_keepspecial = false;
+		player->bonuscount += BONUSADD;
+		if (MP_ISHUMAN(player))
+		{
+			mp_soundowner = PLAYERNUM(player); /* [MP] at that player's volume */
+			S_StartSound(NULL, sound);
+			mp_soundowner = -1;
+		}
+		return;
+	}
+
+	if (MP_ACTIVE())
+		MP_ItemPickedUp(special); /* [MP] queue item respawn */
+
 	P_RemoveMobj (special);
 	player->bonuscount += BONUSADD;
 
-	if (player == &players[0])
+	if (MP_ISHUMAN(player))
+	{
+		mp_soundowner = PLAYERNUM(player); /* [MP] at that player's volume */
 		S_StartSound(NULL, sound);
+		mp_soundowner = -1;
+	}
 
 	if(special->flags & MF_TRIGTOUCH)
     {
@@ -627,6 +676,118 @@ void P_TouchSpecialThing (mobj_t *special, mobj_t *toucher) // 80014810
 */
 extern int deathmocktics; // 800A56A0
 
+/*
+==============
+=
+= [MP] player corpse cap
+=
+= PSX Doom keeps at most MAX_DEAD_PLAYERS dead player bodies (P_KillMobj), removing the oldest. RE has no weak
+= pointers, so before a corpse is freed everything that may still point at it is moved to that player's current
+= body: players' attacker, monsters' and missiles' target and tracer; the camera and its sound sequences are
+= dropped. Bots re-check their enemy and goal against the mobj list every tic (B_StillValid), and a corpse is
+= never either.
+==============
+*/
+#define MAX_DEAD_PLAYERS 32
+
+static mobj_t *deadplayers[MAX_DEAD_PLAYERS];
+static int deadplayeridx;
+int mp_deadplayers;      /* player corpses lying around (test harness watch) */
+int mp_corpsesremoved;   /* removed by the cap this level (test harness watch) */
+
+void P_ClearDeadPlayers(void)
+{
+	int i;
+
+	for (i = 0; i < MAX_DEAD_PLAYERS; i++)
+		deadplayers[i] = NULL;
+	deadplayeridx = 0;
+	mp_deadplayers = 0;
+	mp_corpsesremoved = 0;
+}
+
+static boolean P_IsDetachedCorpse(mobj_t *mo)
+{
+	mobj_t *it;
+
+	/* it may have been freed by something else (a fade-out macro): only trust it if it is still in the list */
+	for (it = mobjhead.next; it != &mobjhead; it = it->next)
+	{
+		if (it == mo)
+			return mo->type == MT_PLAYER && mo->player == NULL && mo->health <= 0;
+	}
+	return false;
+}
+
+static void P_ForgetMobj(mobj_t *mo)
+{
+	mobj_t *it, *now;
+	int p;
+
+	/* References move to the same player's current body (mobj palette = player number), not NULL: a missile's
+	   target is dereferenced unchecked (PB_CheckThing), and the shooter keeps the credit for its hits. */
+	p = mo->palette;
+	now = (p >= 0 && p < MAXPLAYERS && playeringame[p]) ? players[p].mo : NULL;
+	if (now == mo || now == &emptymobj)
+		now = NULL;
+
+	for (p = 0; p < MAXPLAYERS; p++)
+	{
+		if (players[p].attacker == mo)
+			players[p].attacker = now;
+	}
+	for (it = mobjhead.next; it != &mobjhead; it = it->next)
+	{
+		if (it->target == mo)
+			it->target = now;
+		if (it->tracer == mo)
+			it->tracer = now;
+	}
+	if (cameratarget == mo)
+		cameratarget = players[0].mo;
+	S_StopSound(mo, 0);
+}
+
+static void P_QueueDeadPlayer(mobj_t *corpse)
+{
+	mobj_t *old;
+	int slot = deadplayeridx % MAX_DEAD_PLAYERS;
+
+	if (deadplayeridx >= MAX_DEAD_PLAYERS)
+	{
+		old = deadplayers[slot];
+		/* a body still attached to its player (who has not respawned yet) is left alone */
+		if (old && P_IsDetachedCorpse(old))
+		{
+			P_ForgetMobj(old);
+			P_RemoveMobj(old);
+			mp_corpsesremoved++;
+		}
+	}
+	deadplayers[slot] = corpse;
+	deadplayeridx++;
+	mp_deadplayers = (deadplayeridx < MAX_DEAD_PLAYERS) ? deadplayeridx : MAX_DEAD_PLAYERS;
+}
+
+/* [MP] Barrel penalties don't stack: one barrel blast (and the barrels it sets off, which all belong to whoever
+   shot the first) costs its owner at most one frag, however many teammates it kills and whether or not it kills
+   the owner too. A blast's penalties are counted within MP_BARRELWINDOW of the first. */
+#define MP_BARRELWINDOW TICRATE
+static mobj_t   *mp_killinflictor;              /* P_DamageMobj -> P_KillMobj: what did the damage */
+static int      mp_barrelpenalty[MAXPLAYERS];   /* gametic + 1 of the owner's last barrel penalty */
+
+static boolean MP_BarrelPenaltyDone(player_t *owner)
+{
+    int p = PLAYERNUM(owner), last = mp_barrelpenalty[p] - 1;
+
+    if (!mp_killinflictor || mp_killinflictor->type != MT_PROP_BARREL)
+        return false;
+    if (last >= 0 && gametic >= last && gametic - last < MP_BARRELWINDOW)
+        return true;
+    mp_barrelpenalty[p] = gametic + 1;
+    return false;
+}
+
 void P_KillMobj (mobj_t *source, mobj_t *target) // 80015080
 {
 	mobjtype_t		item;
@@ -644,12 +805,26 @@ void P_KillMobj (mobj_t *source, mobj_t *target) // 80015080
 	forceXdeath = false;    //New PsxDoom / Doom64
 
 	if (target->player)
+		CTF_PlayerDied(target->player); /* [MP] Capture the Flag: drop the flag */
+
+	if (target->player && mp_spawnstomp)
+	{	/* [MP] deathmatch spawn stomp (every start was occupied): nobody's fault, no frag changes */
+	}
+	else if (target->player)
 	{	/* a frag of one sort or another */
 		if (!source || !source->player || source->player == target->player)
-		{	/* killed self somehow */
-			target->player->frags--;
+		{	/* killed self somehow (or the world, or a monster did) */
+			/* [MP] deathmatch flag Suicides Subtract Frags (default on); frags may go negative */
+			if ((!MP_DM() || mpsettings.suicidefrags) &&
+				!(MP_DM() && source && source->player && MP_BarrelPenaltyDone(source->player)))
+				target->player->frags--;
 			//if (target->player->frags < 0)
 				//target->player->frags = 0;
+		}
+		else if (MP_TEAMS() && MP_Teammates(PLAYERNUM(source->player), PLAYERNUM(target->player)))
+		{	/* [MP] Team Deathmatch: killed a teammate, the killer loses a frag (once per barrel blast) */
+			if (!MP_BarrelPenaltyDone(source->player))
+				source->player->frags--;
 		}
 		else
 		{	/* killed by other player */
@@ -662,9 +837,31 @@ void P_KillMobj (mobj_t *source, mobj_t *target) // 80015080
 	{	/* a deliberate kill by a player */
 		source->player->killcount++;		/* count for intermission */
 	}
-	else if ((target->flags & MF_COUNTKILL) )
+	else if (!MP_ACTIVE() && (target->flags & MF_COUNTKILL) )
 		players[0].killcount++;			/* count all monster deaths, even */
 										/* those caused by other monsters */
+	else if (MP_COOP() && (target->flags & MF_COUNTKILL))
+	{	/* [MP] PsyDoom: credit the player the monster was after (most likely the one responsible), else a
+		   random player in the game. Deathmatch leaves such kills uncredited, as PsyDoom does. */
+		if (target->target && target->target->player)
+			target->target->player->killcount++;
+		else
+		{
+			int p, n = 0, pick;
+
+			for (p = 0; p < MAXPLAYERS; p++)
+				if (playeringame[p]) n++;
+			pick = (n > 0) ? (P_Random() % n) : 0;
+			for (p = 0; p < MAXPLAYERS; p++)
+			{
+				if (playeringame[p] && pick-- == 0)
+				{
+					players[p].killcount++;
+					break;
+				}
+			}
+		}
+	}
 
 	if (target->player)
 	{
@@ -681,6 +878,9 @@ void P_KillMobj (mobj_t *source, mobj_t *target) // 80015080
 			S_StartSound (target, sfx_plrdie);
 
         deathmocktics = ticon;
+
+		if (MP_ACTIVE())
+			P_QueueDeadPlayer(target); /* [MP] at most 32 player corpses (PSX) */
 	}
 
 	if (forceXdeath || (target->health < -target->info->spawnhealth) && target->info->xdeathstate)
@@ -750,8 +950,28 @@ void P_DamageMobj (mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage
 	}
 
 	player = target->player;
+
+	/* [MP] coop friendly fire off: players can't hurt each other, except by telefrag and barrel explosions (as
+	   PsyDoom: those still kill, so a teleporting player never ends up inside a teammate) */
+	if (player && (MP_COOP() || MP_TEAMS()) && !mpsettings.friendlyfire &&
+		source && source->player && MP_Teammates(PLAYERNUM(source->player), PLAYERNUM(player)) &&
+		damage <= 9000 && !(inflictor && inflictor->type == MT_PROP_BARREL))
+		return;
+
 	if (player && gameskill == sk_baby)
 		damage >>= 1;				/* take half damage in trainer mode */
+
+	/* [MP] bots deal reduced damage on lower bot skills (telefrags still kill) */
+	if (MP_ACTIVE() && source && source->player && damage <= 9000)
+	{
+		int pct = B_DamagePercent(source);
+		if (pct < 100)
+		{
+			damage = (damage * pct) / 100;
+			if (damage < 1)
+				damage = 1;
+		}
+	}
 
 	/* */
 	/* kick away unless using the chainsaw */
@@ -788,6 +1008,9 @@ void P_DamageMobj (mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage
                 target->momy = -MAXMOVE;
 		}
 	}
+
+	/* [MP] Mutator Instagib: any hit from a player kills and gibs (after the knockback, so bodies don't fly) */
+	damage = MU_Damage(target, source, damage);
 
 	/* */
 	/* player specific */
@@ -826,7 +1049,9 @@ void P_DamageMobj (mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage
 	target->health -= damage;
 	if (target->health <= 0)
 	{
+		mp_killinflictor = inflictor; /* [MP] barrel penalties */
 		P_KillMobj (source, target);
+		mp_killinflictor = NULL;
 		return;
 	}
 

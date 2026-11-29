@@ -41,8 +41,15 @@ mapthing_t	playerstarts[MAXPLAYERS];   // 800a8c60
 
 void G_DoLoadLevel (void) // 80004530
 {
-    if (((gameaction == 7) || (gameaction == 4)) || (players[0].playerstate == PST_DEAD))
-        players[0].playerstate = PST_REBORN;
+    int p;
+
+    for (p = 0; p < MAXPLAYERS; p++)
+    {
+        if (!playeringame[p])
+            continue;
+        if (((gameaction == 7) || (gameaction == 4)) || (players[p].playerstate == PST_DEAD))
+            players[p].playerstate = PST_REBORN;
+    }
 
 	P_SetupLevel(gamemap, gameskill);
 	gameaction = ga_nothing;
@@ -146,6 +153,7 @@ mobj_t emptymobj; // 80063158
 
 void G_InitNew (skill_t skill, int map, gametype_t gametype) // 800046F4
 {
+	MU_NewGame(); // [MP] Mutator: a new random seed for a local game
 	//printf ("G_InitNew, skill %d, map %d\n", skill, map);
 
 	/* free all tags except the PU_STATIC tag */
@@ -153,20 +161,29 @@ void G_InitNew (skill_t skill, int map, gametype_t gametype) // 800046F4
 
 	M_ClearRandom ();
 
+/* [MP] single player or splitscreen setup */
+	if (gametype == gt_single)
+		MP_ClearGame();
+	else
+		MP_SetupGame();
+
 /* force players to be initialized upon first level load          */
-    players[0].playerstate = PST_REBORN;
+	{
+		int p;
+		D_memset(&emptymobj, 0, sizeof(emptymobj));
+		for (p = 0; p < MAXPLAYERS; p++)
+		{
+			players[p].playerstate = PST_REBORN;
+			players[p].mo = &emptymobj;	/* for net consistancy checks */
+		}
+	}
 
 /* these may be reset by I_NetSetup */
 	gameskill = skill;
 	gamemap = map;
 
-	D_memset(&emptymobj, 0, sizeof(emptymobj));
-	players[0].mo = &emptymobj;	/* for net consistancy checks */
-
 	demorecording = false;
 	demoplayback = false;
-
-	BT_DATA[0] = (buttons_t *)ActualConfiguration;
 
 	#if ENABLE_NIGHTMARE == 1
 	if (skill == sk_nightmare)
@@ -236,6 +253,18 @@ void G_RunGame (void) // 80004794
         if (gameaction == ga_exitdemo)
             return;
 
+        /* [MP] deathmatch and the added episodes: intermission, then the next map in the table */
+        if (MP_DM() || (gamemap >= LASTLEVEL))
+        {
+            MiniLoop(IN_Start, IN_Stop, IN_Ticker, IN_Drawer);
+
+            if ((nextmap <= 0) || (nextmap >= MAXMPMAPS) || !mpmaps[nextmap].valid)
+                nextmap = MP_NextMap(gamemap, false);
+
+            gamemap = nextmap;
+            continue;
+        }
+
         /* run a stats intermission */
         if (nextmap != 32) {
             MiniLoop(IN_Start, IN_Stop, IN_Ticker, IN_Drawer);
@@ -288,6 +317,7 @@ int G_PlayDemoPtr (int skill, int map) // 800049D0
 	int     sensitivity;
 
 	demobuffer = demo_p;
+	mp_indemo = true; /* [MP] the demo's key config and sensitivity must never be saved as the player's */
 
 	/* copy key configuration */
 	D_memcpy(config, ActualConfiguration, sizeof(config));
@@ -316,6 +346,7 @@ int G_PlayDemoPtr (int skill, int map) // 800049D0
 
 	/* restore analog m_sensitivity */
 	M_SENSITIVITY = sensitivity;
+	mp_indemo = false; /* [MP] */
 
 	/* free all tags except the PU_STATIC tag */
 	Z_FreeTags(mainzone, ~PU_STATIC); // (PU_LEVEL | PU_LEVSPEC | PU_CACHE)

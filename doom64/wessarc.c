@@ -134,6 +134,19 @@ short GetIntsPerSec(void) // 800353DC
 
 unsigned long CalcPartsPerInt(short ips, short ppq, short qpm) // 800353E4
 {
+#ifdef MODERN_BUILD
+	/* [MP] The original reads the 64-bit results of __ll_mul/__ull_div straight out of $2/$3 with
+	   inline asm, which only works with the original compiler's register allocation. With GCC the
+	   tempo came out wrong and the music played garbled. Same arithmetic in plain C:
+	   ppi = qpm * 65536 * ppq / 60 / ips  (64-bit intermediate) */
+	unsigned long long v;
+
+	v = (unsigned long long)((long long)qpm << 16);
+	v = (unsigned long long)((long long)v * (long long)ppq);
+	v = v / 60ULL;
+	v = v / (unsigned long long)(long long)ips;
+	return (u32)v;
+#else
 	register unsigned long arg0;
 	register unsigned long ppi;
 
@@ -150,6 +163,7 @@ unsigned long CalcPartsPerInt(short ips, short ppq, short qpm) // 800353E4
 	asm("move	%0,$2":"=r"(arg0) : );
 	asm("move	%0,$3":"=r"(ppi) : );
     return (u32) ppi;
+#endif
 }
 
 long WessInterruptHandler(void) // 80035458

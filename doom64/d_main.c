@@ -14,6 +14,10 @@ int vblsinframe[MAXPLAYERS];	// 80063144 /* range from 4 to 8 */
 int ticbuttons[MAXPLAYERS];		// 80063148
 int oldticbuttons[MAXPLAYERS];	// 8006314C
 
+#ifdef XPAD
+int ticxpad[MAXPLAYERS];    // [XPAD] extended pad state for this tic (see doomdef.h)
+#endif
+
 buttons_t   *BT_DATA[MAXPLAYERS];// 800A559C
 
 extern boolean run_hectic_demo;
@@ -32,8 +36,12 @@ void D_DoomMain(void) // 800027C0
     gametic = 0;
     ticsinframe = 0;
     ticon = 0;
-    ticbuttons[0] = 0;
-    oldticbuttons[0] = 0;
+    D_memset(ticbuttons, 0, sizeof(ticbuttons));
+    D_memset(oldticbuttons, 0, sizeof(oldticbuttons));
+
+    MP_InitMapInfo(); // [MP] map names/music/episodes (MPINFO lump)
+    I_DebugInit();    // [MP] debug log hook (a no-op in this build)
+    I_LoadSettings(); // [MP] settings from the cartridge EEPROM
 
     D_SplashScreen();
 
@@ -43,13 +51,13 @@ void D_DoomMain(void) // 800027C0
 
         if(exit != ga_exit)
         {
-            exit = D_RunDemo("DEMO1LMP", sk_medium, 3);
+            exit = D_RunBotMatch("DEMO1LMP", 3); // [MP] live bot match (stock demo without the Expansion Pak)
             if(exit != ga_exit)
             {
-                exit = D_RunDemo("DEMO2LMP", sk_medium, 9);
+                exit = D_RunBotMatch("DEMO2LMP", 9); // [MP] live bot match (stock demo without the Expansion Pak)
                 if(exit != ga_exit)
                 {
-                    exit = D_RunDemo("DEMO3LMP", sk_medium, 17);
+                    exit = D_RunBotMatch("DEMO3LMP", 17); // [MP] live bot match (stock demo without the Expansion Pak)
                     if(exit != ga_exit)
                     {
                         if(run_hectic_demo)
@@ -138,11 +146,25 @@ void M_ClearRandom(void) // 80002980
 ===============
 */
 
+/* [MP] Max world tics run per drawn frame. Keeps the simulation at a full 30 Hz while rendering
+   runs slower (4 splitscreen views), without spiralling after a long hitch. */
+#define MAXCATCHUPTICS  4
+
+/* [LOCKSTEP] Set by a networked platform (3DS local wireless). When set, the platform decides how many tics run
+   in each frame (the tics whose input every console has agreed on, 0..MAXCATCHUPTICS), and ticon advances by
+   exactly 2 per tic instead of by the vblanks a frame took. ticon then has the same value at the same tic on
+   every console, whatever each one's frame rate is (menus, intermission and the player code read it).
+   lockstep_halftic: the frame is drawn half way to the next tic (60 fps interpolation). NULL on N64. */
+int (*I_LockstepTics)(void) = NULL;
+int lockstep_halftic = 0;
+
 int MiniLoop(void(*start)(void), void(*stop)(),
              int(*ticker)(void), void(*drawer)(void)) // 80002998
 {
 	int		exit;
 	int		buttons;
+	int		frametics, tic, p;
+	int		zerotics, zerotic;
 
 	gameaction = ga_nothing;
 	gamevbls = 0;
@@ -159,58 +181,142 @@ int MiniLoop(void(*start)(void), void(*stop)(),
 	drawsync1 = 0;
 	drawsync2 = vsync;
 
+	exit = ga_nothing;
+
+	/* [DEMO] The original loop runs one tic per drawn frame with vblsinframe = drawsync1, which is still 0
+	   on the first two frames (the vblank thread has not reported a finished frame yet). Those two frames
+	   read a demo word each but neither moves the player nor runs the world (gametic does not advance).
+	   Demos were recorded that way, so playback must repeat it or the world runs 2 tics ahead of the input. */
+	zerotics = (demoplayback || demorecording) ? 2 : 0;
+
 	while (true)
 	{
-		vblsinframe[0] = drawsync1;
-
-		// get buttons for next tic
-		oldticbuttons[0] = ticbuttons[0];
-
-		buttons = I_GetControllerData();
-		ticbuttons[0] = buttons;
-
-		//Read|Write demos
-		if (demorecording || demoplayback)
-        {
-            if (demoplayback)
-            {
-                if (buttons & (ALL_JPAD|ALL_BUTTONS))
-                {
-                    exit = ga_exit;
-                    break;
-                }
-
-                buttons = *demobuffer++;
-                ticbuttons[0] = buttons;
-            }
-
-            if (demorecording)
-            {
-                *demobuffer++ = buttons;
-            }
-
-            if ((buttons & PAD_START) || ((((int)demobuffer - (int)demo_p) >> 2) >= 4000))
-            {
-                exit = ga_exitdemo;
-                break;
-            }
-        }
-
-		ticon += vblsinframe[0];
-		if (ticsinframe < (ticon >> 1))
+		if (I_LockstepTics)
 		{
-			gametic += 1;
-			ticsinframe = (ticon >> 1);
+			/* [LOCKSTEP] ticon advances inside the tic loop below */
+			frametics = I_LockstepTics();
+			if (frametics < 0)
+				frametics = 0;
+		}
+		else
+		{
+		/* how many 30 Hz tics have elapsed since the last frame */
+		ticon += drawsync1;
+		frametics = (ticon >> 1) - ticsinframe;
+		ticsinframe = (ticon >> 1);
+
+#ifdef R_INTERP
+		if ((frametics < 1) && !r_interp) /* [R_INTERP] when drawing faster than 30 Hz a frame may run no tic */
+			frametics = 1;
+		if (frametics < 0)
+			frametics = 0;
+#else
+		if (frametics < 1)
+			frametics = 1;
+#endif
+		}
+		if (frametics > MAXCATCHUPTICS)
+			frametics = MAXCATCHUPTICS;
+
+		for (tic = 0; tic < frametics; tic++)
+		{
+			/* one tic is always 2 vblanks */
+			zerotic = (zerotics > 0);
+			for (p = 0; p < MAXPLAYERS; p++)
+				vblsinframe[p] = zerotic ? 0 : 2;
+
+			if (I_LockstepTics)
+			{
+				ticon += 2; /* [LOCKSTEP] */
+				ticsinframe = ticon >> 1;
+			}
+
+			// get buttons for next tic
+			for (p = 0; p < MAXPLAYERS; p++)
+			{
+				oldticbuttons[p] = ticbuttons[p];
+
+				if (playerisbot[p] && playeringame[p])
+					ticbuttons[p] = mp_inlevel ? B_BuildButtons(p) : 0;
+				else
+					ticbuttons[p] = I_GetPadData(p);
+#ifdef XPAD
+				ticxpad[p] = (playerisbot[p] && playeringame[p]) ? 0 : I_GetPadExtra(p);
+#endif
+			}
+
+			buttons = ticbuttons[0];
+
+			//Read|Write demos
+			if (demorecording || demoplayback)
+			{
+				if (demoplayback)
+				{
+					if (buttons & (ALL_JPAD|ALL_BUTTONS))
+					{
+						exit = ga_exit;
+						break;
+					}
+
+					buttons = *demobuffer++;
+					ticbuttons[0] = buttons;
+#ifdef XPAD
+					ticxpad[0] = 0; /* demos hold N64 pad words only */
+#endif
+				}
+
+				if (demorecording)
+				{
+					*demobuffer++ = buttons;
+				}
+
+				if ((buttons & PAD_START) || ((((int)demobuffer - (int)demo_p) >> 2) >= 4000))
+				{
+					exit = ga_exitdemo;
+					break;
+				}
+			}
+
+			if (zerotic)
+				zerotics--; /* [DEMO] no world tic, like the original's first frames */
+			else
+				gametic += 1;
+
+			if (disabledrawing == false)
+			{
+				exit = ticker();
+				if (exit != ga_nothing)
+					break;
+			}
+
+			gamevbls = gametic;
 		}
 
-        if (disabledrawing == false)
-        {
-            exit = ticker();
-            if (exit != ga_nothing)
-                break;
+		if (exit != ga_nothing)
+			break;
 
-            drawer();
-        }
+		vblsinframe[0] = drawsync1;
+
+		/* drawers animate on 'gamevbls < gametic' (a tic passed since the last frame) */
+		gamevbls = gametic - 1;
+#ifdef R_INTERP
+		r_interpticked = (frametics > 0);
+		if (!r_interpticked)
+			gamevbls = gametic; /* no tic passed: nothing animates this frame */
+		/* odd vblank count = drawn half way to the next tic (vblanks are 60 Hz, tics 30 Hz) */
+		r_interpfrac = r_interp ? ((ticon - (ticsinframe << 1)) * (FRACUNIT / 2)) : FRACUNIT;
+		if (I_LockstepTics && r_interp)
+			r_interpfrac = lockstep_halftic ? (FRACUNIT / 2) : 0; /* [LOCKSTEP] */
+#else
+		if (I_LockstepTics && (frametics == 0))
+			gamevbls = gametic; /* [LOCKSTEP] no tic passed: nothing animates this frame */
+#endif
+
+		if (disabledrawing == false)
+			drawer();
+
+		if (mp_inlevel)
+			I_DebugFrame(drawsync1, frametics);
 
 		gamevbls = gametic;
 	}
@@ -220,7 +326,8 @@ int MiniLoop(void(*start)(void), void(*stop)(),
 	if(stop != NULL)
         stop(exit);
 
-	oldticbuttons[0] = ticbuttons[0];
+	for (p = 0; p < MAXPLAYERS; p++)
+		oldticbuttons[p] = ticbuttons[p];
 
 	return exit;
 }

@@ -6,6 +6,14 @@
 #include "graph.h"
 //char str[64];
 
+/* [Xbox] lump-name masks are written as big-endian words; byte-reverse them on little-endian hosts */
+#ifdef HOST_LITTLE_ENDIAN
+#define NAMEMASK(m) ((int)((((unsigned int)(m)) >> 24) | ((((unsigned int)(m)) >> 8) & 0xff00) | \
+                          ((((unsigned int)(m)) & 0xff00) << 8) | (((unsigned int)(m)) << 24)))
+#else
+#define NAMEMASK(m) (m)
+#endif
+
 /*=============== */
 /*   TYPES */
 /*=============== */
@@ -149,8 +157,8 @@ int W_CheckNumForName(char *name, int hibit1, int hibit2) // 8002C0F4 removed un
 	lump_p = lumpinfo;
 	for(i = 0; i < numlumps; i++)
     {
-        if ((*(int *)&name8[0] == (*(int *)&lump_p->name[0] & hibit1)) &&
-            (*(int *)&name8[4] == (*(int *)&lump_p->name[4] & hibit2)))
+        if ((*(int *)&name8[0] == (*(int *)&lump_p->name[0] & NAMEMASK(hibit1))) &&
+            (*(int *)&name8[4] == (*(int *)&lump_p->name[4] & NAMEMASK(hibit2))))
                 return i;
 
         lump_p++;
@@ -447,7 +455,7 @@ int W_MapGetNumForName(char *name) // 8002C7D0
 	lump_p = maplump;
 	for(i = 0; i < mapnumlumps; i++)
     {
-        if ((*(int *)&name8[0] == (*(int *)&lump_p->name[0] & 0x7fffffff)) &&
+        if ((*(int *)&name8[0] == (*(int *)&lump_p->name[0] & NAMEMASK(0x7fffffff))) &&
             (*(int *)&name8[4] == (*(int *)&lump_p->name[4])))
                 return i;
 

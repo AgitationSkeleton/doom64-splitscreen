@@ -70,9 +70,7 @@ void P_RemoveThinker (thinker_t *thinker) // 8002179C
 {
 	thinker->function = (think_t)-1;
 
-    if (thinker == macrothinker) { // [D64] New lines
-        macrothinker = NULL;
-    }
+    P_MacroThinkerRemoved(thinker); // [D64] New lines ([MP] every macro slot)
 }
 
 /*
@@ -151,23 +149,40 @@ void P_CheckCheats (void) // 8002187C
 	unsigned int buttons;
 	int exit;
 
-	buttons = ticbuttons[0] & 0xffff0000;
+	int p;
 
 	if (!gamepaused)
     {
-        if ((buttons & PAD_START) && !(oldticbuttons[0] & PAD_START))
+        /* [MP] any human player can pause; that pad then owns the menus */
+        for (p = 0; p < MAXPLAYERS; p++)
         {
+            if (!playeringame[p] || playerisbot[p])
+                continue;
+            if ((ticbuttons[p] & PAD_START) && !(oldticbuttons[p] & PAD_START))
+                break;
+        }
+
+        if (p < MAXPLAYERS)
+        {
+            menuplayer = p;
             gamepaused = true;
 
             S_PauseSound();
 
             lastticon = ticon;
 
+            if (MP_PERPLAYER())
+            {
+                /* [MP] the pausing player's own menu in their view, scores in every view */
+                M_MPPauseStart(p);
+                return;
+            }
+
             MenuCall = M_MenuTitleDrawer;
             MenuItem = Menu_Game;
             cursorpos = 0;
 
-            if (FeaturesUnlocked == false)
+            if (FeaturesUnlocked == false || MP_ACTIVE())
                 itemlines = 3;
             else
                 itemlines = 4;  // Enable cheat menu
@@ -180,10 +195,13 @@ void P_CheckCheats (void) // 8002187C
         return;
     }
 
-    exit = M_MenuTicker();
+    exit = mp_pausemenu ? M_MPPauseTicker() : M_MenuTicker();
 
     if (exit)
+    {
         M_MenuClearCall();
+        mp_pausemenu = false;
+    }
 
     if (exit == ga_warped) {
         gameaction = ga_warped;
@@ -197,6 +215,7 @@ void P_CheckCheats (void) // 8002187C
     else if (exit == ga_exit)
     {
         gamepaused = false;
+        menuplayer = 0; // [MP]
         S_ResumeSound();
         ticon = lastticon;
         ticsinframe = lastticon >> 2;
@@ -221,12 +240,18 @@ int P_Ticker (void)//80021A00
 {
 	player_t *pl;
 
+#ifdef R_INTERP
+	R_InterpSave(); // [R_INTERP] state at the start of this tic
+#endif
+
 	gameaction = ga_nothing;
 
 	//
 	// check for pause and cheats
 	//
 	P_CheckCheats();
+
+	int p;
 
 	if ((!gamepaused) && (gamevbls < gametic))
 	{
@@ -238,6 +263,9 @@ int P_Ticker (void)//80021A00
 		P_RunMacros();
 
 		ST_Ticker(); // update status bar
+
+		if (MP_ACTIVE())
+            MP_Ticker(); // [MP] item respawns, frag/time limits
 	}
 
 	//ST_DebugPrint("%d",Z_FreeMemory (mainzone));
@@ -245,13 +273,24 @@ int P_Ticker (void)//80021A00
 	//
 	// run player actions
 	//
-	pl = players;
+	for (p = 0; p < MAXPLAYERS; p++)
+    {
+        if (!playeringame[p])
+            continue;
 
-	if (pl->playerstate == PST_REBORN)
-        gameaction = ga_died;
+        pl = &players[p];
 
-    AM_Control(pl);
-    P_PlayerThink(pl);
+        if (pl->playerstate == PST_REBORN)
+        {
+            if (!MP_ACTIVE())
+                gameaction = ga_died;
+            else if (!gamepaused)
+                MP_PlayerReborn(p); // [MP] respawn in place of restarting the level
+        }
+
+        AM_Control(pl);
+        P_PlayerThink(pl);
+    }
 
 	return gameaction; // may have been set to ga_died, ga_completed, or ga_secretexit
 }
@@ -271,6 +310,9 @@ extern Mtx R_ModelMatrix;       // 8005b0C8
 void P_Drawer (void) // 80021AC8
 {
 	I_ClearFrame();
+#ifdef R_INTERP
+	R_InterpBegin(); // [R_INTERP] draw between tics
+#endif
 
 	gMoveWd(GFX1++, G_MW_CLIP, G_MWO_CLIP_RNX, 1);
 	gMoveWd(GFX1++, G_MW_CLIP, G_MWO_CLIP_RNY, 1);
@@ -284,17 +326,88 @@ void P_Drawer (void) // 80021AC8
     // create a model matrix
     gSPMatrix(GFX1++, OS_K0_TO_PHYSICAL(&R_ModelMatrix), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
 
-	if (players[0].automapflags & (AF_LINES|AF_SUBSEC))
+	if (MP_NumViews() > 1)
+	{
+		/* [MP] splitscreen: one view per human player */
+		int v;
+
+		for (v = 0; v < MP_NumViews(); v++)
+		{
+			MP_SetViewport(v);
+			MP_UseViewLights(mp_viewplayer); /* [MP] this player's brightness */
+
+			if (mp_viewplayer->automapflags & (AF_LINES|AF_SUBSEC))
+				AM_Drawer();
+			else
+				R_RenderPlayerView();
+
+			MP_RestoreLights();
+
+			if (!mp_pausemenu) /* [MP] the pause screen shows the scores in place of the HUD */
+				MP_DrawHud(mp_viewplayer);
+		}
+
+		MP_ResetViewport();
+		MP_DrawDividers();
+	}
+	else if (MP_LocalPlayer()->automapflags & (AF_LINES|AF_SUBSEC))
     {
+        if (mp_localplayer >= 0)
+            mp_viewplayer = MP_LocalPlayer(); /* [LOCAL] */
+        MP_UseViewLights(MP_LocalPlayer()); /* [MP] one human vs bots: player 1's own brightness */
         AM_Drawer();
+        MP_RestoreLights();
+        if (mp_localplayer >= 0)
+            mp_viewplayer = NULL;
 	}
 	else
     {
+        if (mp_localplayer >= 0)
+            mp_viewplayer = MP_LocalPlayer(); /* [LOCAL] */
+        MP_UseViewLights(MP_LocalPlayer()); /* [MP] one human vs bots: player 1's own brightness */
 		R_RenderPlayerView();
+        MP_RestoreLights();
+        if (mp_localplayer >= 0)
+            mp_viewplayer = NULL;
         //ST_DebugPrint("x %d || y %d", players[0].mo->x >> 16, players[0].mo->y >> 16);
 
-        if (demoplayback == false)
+        /* [MP] attract bot matches show no HUD, like the stock demos */
+        if (demoplayback == false && !mp_attract)
             ST_Drawer();
+
+        if (MP_DM() && !mp_attract)
+        {
+            /* [MP] one human (skirmish vs bots): frag count beside the normal status bar */
+            /* [MP] above the armor readout, styled like the status bar: grey label, red number */
+            /* same see-through grey (alpha 144) and red (alpha 128) as the status bar; hidden with it */
+            /* Team Deathmatch: the team's frags, labelled with the team */
+            char fragbuf[16];
+            int frags = MP_LocalPlayer()->frags;
+            if (MP_TEAMS())
+                frags = MP_TeamScore(MP_Team(PLAYERNUM(MP_LocalPlayer())));
+            if (enable_statusbar)
+            {
+                if (MP_TEAMS())
+                {
+                    int t = MP_Team(PLAYERNUM(MP_LocalPlayer())), len = 0;
+                    while (mp_teamshort[t][len])
+                        len++;
+                    /* centred where "FRAGS" is (252 .. 292), in the team's colour */
+                    ST_Message(272 - len * 4, 170, mp_teamshort[t], MP_TeamColor(t) | 0x90);
+                    /* Capture the Flag: the flag this player carries, above the team name */
+                    ST_DrawSpriteLump(CTF_CarriedFlagLump(PLAYERNUM(MP_LocalPlayer())), 262, 148, 220);
+                }
+                else
+                    ST_Message(252, 170, "FRAGS", 0x68686890);
+                if (frags >= 0)
+                    ST_DrawNumber(271, 182, frags, 0, PACKRGBA(224,0,0,128));
+                else
+                {
+                    sprintf(fragbuf, "%d", frags);
+                    ST_Message(262, 186, fragbuf, 0xe0000080);
+                }
+            }
+        }
     }
 
     if (MenuCall)
@@ -303,6 +416,9 @@ void P_Drawer (void) // 80021AC8
         MenuCall();
     }
 
+#ifdef R_INTERP
+    R_InterpEnd(); // [R_INTERP] the display list is built; give the simulation its real values back
+#endif
     I_DrawFrame();
 }
 
@@ -315,6 +431,7 @@ void P_Start (void) // 80021C50
     fadebright_t *fb;
 
     DrawerStatus = 1;
+    mp_inlevel = true; // [MP]
 
     if (gamemap == 33)  /* Add by default God Mode in player  */
         players[0].cheats |= CF_GODMODE;
@@ -338,8 +455,8 @@ void P_Start (void) // 80021C50
 
 	start_time = ticon;
 
-    MusicID = MapInfo[gamemap].MusicSeq-92;
-    S_StartMusic(MapInfo[gamemap].MusicSeq);
+    MusicID = MP_MapMusic(gamemap)-92;
+    S_StartMusic(MP_MapMusic(gamemap)); // [MP] music from the map table (MPINFO)
 }
 
 void P_Stop (int exit) // 80021D58
@@ -348,10 +465,17 @@ void P_Stop (int exit) // 80021D58
 	S_StopSound(0, sfx_electric);
 
     end_time = ticon;
+    mp_inlevel = false; // [MP]
+    mp_pausemenu = false; // [MP]
 	gamepaused = false;
 	DrawerStatus = 0;
 
-	G_PlayerFinishLevel(0);
+	{
+		int p;
+		for (p = 0; p < MAXPLAYERS; p++)
+			if (playeringame[p])
+				G_PlayerFinishLevel(p);
+	}
 
 	/* free all tags except the PU_STATIC tag */
 	Z_FreeTags(mainzone, ~PU_STATIC); // (PU_LEVEL | PU_LEVSPEC | PU_CACHE)

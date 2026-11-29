@@ -3,6 +3,8 @@
 #include "r_local.h"
 #include "p_local.h"
 #include "st_main.h"
+#include "p_dmfix.h"
+extern int tempMacroIndex; /* p_macros.c: the running macro */
 
 extern mapthing_t  *spawnlist;     // 800A5D74
 extern int         spawncount;     // 800A5D78
@@ -152,6 +154,7 @@ void P_SpawnSpecials (void) // 8001F490
     macrocounter = 0;
     macroidx1 = 0;
     macroidx2 = 0;
+    P_InitMacroSlots(); /* [MP] Parallel Scripts */
 
 	/* */
 	/*	Init special SECTORs */
@@ -784,6 +787,8 @@ void P_AddSectorSpecial(sector_t* sector) // 80020354
 ===============================================================================
 */
 
+static char mp_exitoffmsg[] = "Exits are off"; /* [MP] Allow DM Exit off (fits a quarter-screen view) */
+
 boolean P_UseSpecialLine (line_t *line, mobj_t *thing) // 800204BC
 {
     player_t    *player;
@@ -894,6 +899,29 @@ boolean P_UseSpecialLine (line_t *line, mobj_t *thing) // 800204BC
 
             return false;
         }
+    }
+
+    /* [MP] Allow DM Exit off: exit and secret exit lines, and macros that would end the level, do nothing. The
+       switch stays as it is (no texture change, no switch sound) and keeps working once exits are allowed again;
+       the player who tried it hears the 'no' grunt and reads why. */
+    /* [MP] p_dmfix.c: a gate macro (fired at level start) skips its trap, camera, delay... steps */
+    if (line == &macrotempline && DM_GateStepSkipped(tempMacroIndex, actionType))
+        return false;
+
+    if (!MP_ExitsAllowed() &&
+        (actionType == 52 || actionType == 124 || (actionType >= 256 && P_MacroExits(actionType))))
+    {
+        if (player && line != &macrotempline && MP_ISHUMAN(player))
+        {
+            if (player->messagetic <= 0 || player->message != mp_exitoffmsg)
+            {
+                player->message = mp_exitoffmsg;
+                player->messagetic = MSGTICS;
+            }
+            if ((line->special & MLU_USE) && thing == player->mo)
+                S_StartSound(thing, sfx_oof);
+        }
+        return false;
     }
 
     if(actionType >= 256)

@@ -1455,7 +1455,7 @@ void A_RectGroundFire(mobj_t* actor) // 8001296C
 void A_RectMissile(mobj_t* actor) // 80012B1C
 {
     mobj_t* mo;
-    int count;
+    int count = 0; /* [fix] uninitialised in RE; GCC left garbage (demo desync) */
     angle_t an;
     fixed_t x;
     fixed_t y;
@@ -1920,9 +1920,9 @@ P_MissileAttack
 mobj_t* P_MissileAttack(mobj_t *actor, dirproj_e direction) // 800134BC
 {
     angle_t angle;
-    fixed_t deltax, deltay, deltaz;
+    fixed_t deltax = 0, deltay = 0, deltaz = 0; /* [fix] uninitialised in RE */
     fixed_t x, y;
-    mobjtype_t type;
+    mobjtype_t type = 0; /* [fix] uninitialised in RE */
     mobj_t *mo;
 
     if(direction == DP_LEFT)

@@ -29,7 +29,9 @@ void P_Telefrag (mobj_t *thing, fixed_t x, fixed_t y) // 8000E29C
 		if (delta < -size || delta > size)
 			continue;
 		P_DamageMobj (m, thing, thing, 10000);
-		m->flags &= ~(MF_SOLID|MF_SHOOTABLE);
+		/* [MP] only once it is dead: a survivor (god mode, invulnerability) must stay solid and shootable */
+		if (m->health <= 0)
+			m->flags &= ~(MF_SOLID|MF_SHOOTABLE);
 	}
 }
 

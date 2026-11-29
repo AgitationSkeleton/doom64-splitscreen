@@ -72,7 +72,7 @@ void LightGetRGB(int h,int s,int v,int *r,int *g,int *b); // 8000248C
 ===============================================================================
 */
 
-#define MAXPLAYERS	1   		/* D64 has one player */
+#define MAXPLAYERS	4   		/* [MP] splitscreen: up to 4 players */
 #define TICRATE		30			/* number of tics / second */
 
 #define	FRACBITS		16
@@ -206,6 +206,14 @@ typedef struct mobj_s
 	latecall_t		latecall;		/* set in p_base if more work needed */
 
 	int             tid;            /* [D64] tid value */
+	int             palette;        /* [MP] sprite palette (defaults to info->palette) */
+#ifdef R_INTERP
+	fixed_t         ix, iy, iz;     /* [R_INTERP] position and angle at the start of the last tic */
+	angle_t         iangle;
+	int             itic;           /* r_interptic when ix..iangle were saved (0 = never) */
+	fixed_t         cx, cy, cz;     /* real position while the renderer sees the interpolated one */
+	angle_t         cangle;
+#endif
 } mobj_t;
 
 /* each sector has a degenmobj_t in it's center for sound origin purposes */
@@ -419,6 +427,12 @@ typedef enum
 ================
 */
 
+/* [MP] With the Expansion Pak the audio heap moves to the top of RDRAM (the zone stops below it) and is
+   big enough for more voices/tracks; without it the stock heap and limits are used. */
+#define AUDIO_HEAP_BIG      0x60000
+#define AUDIO_HEAP_BIG_BASE (0x80000000 + osMemSize - 0x1000 - AUDIO_HEAP_BIG)
+#define AUDIO_HEAP_ISBIG    (osMemSize >= 0x800000)
+
 typedef struct player_s
 {
 	mobj_t		*mo;
@@ -467,7 +481,22 @@ typedef struct player_s
 
 	int			turnheld;				/* for accelerative turning */
 	int         onground;               /* [d64] */
+#ifdef R_INTERP
+	fixed_t     iviewz, cviewz;         /* [R_INTERP] previous tic / real values (see r_main.c) */
+	fixed_t     ipsx[NUMPSPRITES], ipsy[NUMPSPRITES], cpsx[NUMPSPRITES], cpsy[NUMPSPRITES];
+#endif
 } player_t;
+
+#ifdef R_INTERP
+/* [R_INTERP] draw frames between 30 Hz simulation tics (60 fps). Opt-in twice: compiled only with -DR_INTERP,
+   and active only while the platform sets r_interp. The N64 build defines neither. */
+extern int     r_interp;        /* platform: 1 = frames may be drawn without a tic in between */
+extern fixed_t r_interpfrac;    /* 0..FRACUNIT: how far the drawn frame lies past the previous tic */
+extern int     r_interpticked;  /* a tic ran since the last drawn frame */
+void R_InterpSave(void);         /* start of every P_Ticker */
+void R_InterpBegin(void);        /* P_Drawer: swap in interpolated positions */
+void R_InterpEnd(void);          /* P_Drawer: restore the real ones */
+#endif
 
 #define CF_NOCLIP       1       // no use
 #define CF_GODMODE      2
@@ -536,9 +565,9 @@ typedef enum
 	gt_deathmatch
 } gametype_t;
 
-//extern	gametype_t	netgame;
+extern	gametype_t	netgame;               /* [MP] */
 
-//extern	boolean		playeringame[MAXPLAYERS];
+extern	boolean		playeringame[MAXPLAYERS];   /* [MP] */
 //extern	int			consoleplayer;		/* player taking events and displaying */
 //extern	int			displayplayer;
 extern	player_t	players[MAXPLAYERS];
@@ -951,6 +980,7 @@ void S_StopSound(mobj_t *origin,int seqnum);
 void S_StopAll(void);
 int S_SoundStatus(int seqnum);
 void S_StartSound(mobj_t *origin, int sound_id);
+extern boolean s_muted;    /* [MP] */
 int S_AdjustSoundParams(mobj_t *listener, mobj_t *origin, int* vol, int* pan);
 
 void S_StartSoundTest(int origin, int sound_id);
@@ -990,9 +1020,9 @@ extern s32 drawsync1;          // 8005A72C
 extern u32 NextFrameIdx;       // 8005A730
 extern s32 FilesUsed;          // 8005A740
 
-#define MAX_GFX 5120
-#define MAX_VTX 3072
-#define MAX_MTX 4
+#define MAX_GFX 8192  /* [MP] was 5120; overflow chaining in I_CheckGFX still applies */
+#define MAX_VTX 4096  /* [MP] was 3072 */
+#define MAX_MTX 24    /* [MP] was 4; each splitscreen view uses 3 */
 
 extern Gfx *GFX1;	// 800A4A00
 extern Gfx *GFX2;	// 800A4A04
@@ -1011,6 +1041,19 @@ void I_Init(void); // 80005C50
 
 void I_Error(char *error, ...); // 80005F30
 int I_GetControllerData(void); // 800060D0
+int I_GetPadData(int pad); // [MP]
+#ifdef XPAD
+/* [XPAD] PsyDoom-style twin-stick pads (Xbox port). I_GetPadExtra returns 0 for a pad that does not use it;
+   otherwise XP_ACTIVE plus three analog axes, already dead-zoned by the platform (-127..127), and a direct
+   weapon request from the D-pad. Compiled only with -DXPAD; the N64 build does not define it. */
+int I_GetPadExtra(int pad);
+extern int ticxpad[MAXPLAYERS];
+#define XP_ACTIVE           0x80000000
+#define XP_TURN(x)          ((int)(signed char)((x) & 0xff))          /* right stick X: + = turn right */
+#define XP_SIDE(x)          ((int)(signed char)(((x) >> 8) & 0xff))   /* left stick X: + = strafe right */
+#define XP_FORWARD(x)       ((int)(signed char)(((x) >> 16) & 0xff))  /* left stick Y: + = forward */
+#define XP_WEAPON(x)        (((x) >> 24) & 7)  /* 1 super shotgun, 2 chaingun, 3 rocket launcher, 4 plasma */
+#endif
 
 void I_CheckGFX(void); // 800060E8
 void I_ClearFrame(void); // 8000637C
@@ -1298,3 +1341,5 @@ typedef struct
 	unsigned short  height;     // 12
 	unsigned short  tileheight; // 14
 } spriteN64_t;
+
+#include "mp_main.h"

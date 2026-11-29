@@ -336,6 +336,8 @@ OSTask * wess_work(void) // 8002EB2C
 	return validTask;
 }
 
+int aud_dbg[4]; /* [MP] test harness: frames, starved (AI empty when queuing), last fill (samples), max cmdLen */
+
 OSTask *__amHandleFrameMsg(AudioInfo *info) // 8002EBD8
 {
 	s16		*audioPtr;
@@ -359,6 +361,10 @@ OSTask *__amHandleFrameMsg(AudioInfo *info) // 8002EBD8
 	/* calculate how many samples needed for this frame to keep the DAC full */
 	/* this will vary slightly frame to frame, must recalculate every frame */
 	samplesLeft = osAiGetLength() >> 2; /* divide by four, to convert bytes */
+	aud_dbg[0]++;
+	aud_dbg[2] = samplesLeft;
+	if (samplesLeft == 0 && lastInfo)
+		aud_dbg[1]++;
 
 	/* to stereo 16 bit samples */
 	info->frameSamples = ((frameSize - samplesLeft) + wess_driver_extra_samples & ~0xf) + 16;
@@ -371,6 +377,9 @@ OSTask *__amHandleFrameMsg(AudioInfo *info) // 8002EBD8
 		info->frameSamples = minFrameSize;
 
 	cmdp = alAudioFrame(__am.ACMDList[curAcmdList], &cmdLen, audioPtr, info->frameSamples);
+
+	if (cmdLen > aud_dbg[3])
+		aud_dbg[3] = cmdLen;
 
 	if (maxRSPCmds < cmdLen)
 	{
@@ -425,6 +434,12 @@ s32 __amDMA(s32 addr, s32 len, void *state) // 8002ED74
 
 	/* get a buffer from the free list */
 	dmaPtr = dmaState.firstFree;
+
+	/* [MP] no DMA message left this frame: audDMAIOMesgBuf[nextDMA++] below would write past the end of
+	   the array (it corrupted the audio heap and hung the game once more voices were allowed). Treat it
+	   like running out of buffers. */
+	if (nextDMA >= (u32)wess_driver_num_dma_messages)
+		dmaPtr = 0;
 
 	/* be sure you have a buffer, */
 	/* if you don't have one, you're fucked */

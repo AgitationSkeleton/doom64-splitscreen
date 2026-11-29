@@ -933,8 +933,9 @@ void R_RenderThings(subsector_t *sub) // 80028248
 
                 if (((spriteN64_t*)data)->cmpsize & 1)
                 {
-                    paldata = W_CacheLumpNum((lump - (((spriteN64_t*)data)->cmpsize >> 1)) +
-                                             thing->info->palette, PU_CACHE, dec_jag) + 8;
+                    /* [MP] per-mobj palette (player colours; PALPLAY3 looked up by name) */
+                    paldata = W_CacheLumpNum(MP_PaletteLump(thing, (lump - (((spriteN64_t*)data)->cmpsize >> 1))),
+                                             PU_CACHE, dec_jag) + 8;
                 }
                 else
                 {
@@ -1272,12 +1273,11 @@ void R_RenderPSprites(void) // 80028f20
 
                     yh = (tileh << 2) + y;
 
-                    gSPTextureRectangle(GFX1++,
-                                    x, y,
-                                    (width << 2) + x, yh,
-                                    0,
-                                    0, 0,
-                                    (1 << 10), (1 << 10));
+                    MP_TexRect(x, y,
+                               (width << 2) + x, yh,
+                               0,
+                               0, 0,
+                               (1 << 10), (1 << 10), 1); // [MP] scaled into the current view
 
                     height -= tileh;
                     if (height < tileh) {

@@ -162,9 +162,13 @@ void ST_Ticker (void) // 80029C88
 	player = &players[0];
 
     /* */
-	/* Countdown time for the message */
+	/* Countdown time for the message ([MP] every player's) */
 	/* */
-    player->messagetic--;
+    for (ind = 0; ind < MAXPLAYERS; ind++)
+    {
+        if (playeringame[ind])
+            players[ind].messagetic--;
+    }
 
 	/* */
 	/* Tried to open a CARD or SKULL door? */
@@ -225,18 +229,18 @@ void ST_Drawer (void) // 80029DC0
     weapontype_t weapon;
 	int ammo, ind, ms_alpha;
 
-    player = &players[0];
+    player = MP_LocalPlayer(); /* [LOCAL] players[0] unless a networked port shows another player */
 
     /* */
 	/* Draw Text Message */
 	/* */
-    ms_alpha = players[0].messagetic << 3;
+    ms_alpha = player->messagetic << 3;
     if ((enable_messages) && (ms_alpha > 0))
     {
         if (ms_alpha >= 255)
             ms_alpha = 255;
 
-        ST_Message(20, 20, players[0].message, ms_alpha | 0xffffff00);
+        ST_Message(20, 20, player->message, ms_alpha | 0xffffff00);
     }
 
     if (enable_statusbar)
@@ -339,7 +343,13 @@ void ST_Drawer (void) // 80029DC0
             if (ammo < 0)
                 ammo = 0;
 
-            ST_DrawNumber(160, 215, ammo, 0, PACKRGBA(224,0,0,128)); // 0xe0000080
+            if (weaponinfo[weapon].ammo == MU_InfiniteAmmo())
+            {   /* [MP] Mutator: infinite ammo reads INF, centred where the number goes */
+                int w = SCREEN_WD - 2 * ST_GetCenterTextX((byte *)"INF");
+                ST_DrawString(160 - w / 2, 215, "INF", PACKRGBA(224,0,0,128));
+            }
+            else
+                ST_DrawNumber(160, 215, ammo, 0, PACKRGBA(224,0,0,128)); // 0xe0000080
         }
 
         /* */
@@ -431,6 +441,13 @@ void ST_Message(int x,int y,char *text,int color) // 8002A36C
         {
             ypos += (ST_FONTWHSIZE+1);
             xpos = x;
+        }
+        else if (c >= MSG_RED && c <= MSG_WHITE)
+        {
+            /* [MP] colour codes (CTF announcements): the team colours, or back to the text's own colour */
+            int cc = (c == MSG_WHITE) ? color :
+                     (MP_TeamColor((c == MSG_BLUE) ? TEAM_BLUE : TEAM_RED) | (color & 0xff));
+            gDPSetPrimColorD64(GFX1++, 0, 0, cc);
         }
         else
         {
@@ -662,6 +679,16 @@ void ST_UpdateFlash(void) // 8002AC30
         P_RefreshBrightness();
     }
 
+    ST_UpdateFlashPlayer(plyr);
+}
+
+/* [MP] Screen flash colour for one player's view (split out of ST_UpdateFlash) */
+void ST_UpdateFlashPlayer(player_t *plyr)
+{
+	int		cnt;
+	int		bzc;
+	int		bnc;
+
     /* invulnerability flash (white) */
 	if (plyr->powers[pw_invulnerability] >= 61 || plyr->powers[pw_invulnerability] & 8)
 	{
@@ -826,4 +853,92 @@ void ST_DebugPrint(const char *text, ...)
     }
 
 	//debugY += 8;
+}
+
+/* [MP] Capture the Flag: a sprite lump drawn at half size on the HUD (the carried flag above the team score).
+   x, y = top left in screen pixels. 4-bit sprites with their own 16-colour palette and 8-bit ones with their own
+   palette; the font texture is reloaded by the next text drawn. */
+void ST_DrawSpriteLump(int lump, int x, int y, int alpha)
+{
+    byte *data, *src;
+    spriteN64_t *spr;
+    int width, height, tileh, tiles, tilew, h, yy;
+    boolean bit8;
+
+    if (lump < 0)
+        return;
+    data = W_CacheLumpNum(lump, PU_CACHE, dec_jag);
+    spr = (spriteN64_t *)data;
+    src = data + sizeof(spriteN64_t);
+    bit8 = spr->compressed < 0;
+    if (bit8 && (spr->cmpsize & 1))
+        return; /* palette in another lump: not needed for the flags */
+
+    tileh = spr->tileheight;
+    height = spr->height;
+    tiles = spr->tiles;
+    if (tileh <= 0 || tiles <= 0)
+        return;
+
+    gDPPipeSync(GFX1++);
+    gDPSetCycleType(GFX1++, G_CYC_1CYCLE);
+    gDPSetTextureLUT(GFX1++, G_TT_RGBA16);
+    gDPSetTexturePersp(GFX1++, G_TP_NONE);
+    gDPSetAlphaCompare(GFX1++, G_AC_THRESHOLD);
+    gDPSetBlendColor(GFX1++, 0, 0, 0, 0);
+    gDPSetCombineMode(GFX1++, G_CC_D64COMB04, G_CC_D64COMB04);
+    gDPSetRenderMode(GFX1++, G_RM_XLU_SURF_CLAMP, G_RM_XLU_SURF2_CLAMP);
+    gDPSetPrimColor(GFX1++, 0, 0, 255, 255, 255, alpha);
+
+    if (bit8)
+    {
+        width = (spr->width + 7) & ~7;
+        tilew = tileh * width;
+        gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, src + spr->cmpsize);
+        gDPTileSync(GFX1++);
+        gDPSetTile(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_4b, 0, 256, G_TX_LOADTILE, 0, 0, 0, 0, 0, 0, 0);
+        gDPLoadSync(GFX1++);
+        gDPLoadTLUTCmd(GFX1++, G_TX_LOADTILE, 255);
+    }
+    else
+    {
+        width = (spr->width + 15) & ~15;
+        tilew = (tileh * width) >> 1;
+        gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, src + spr->cmpsize);
+        gDPTileSync(GFX1++);
+        gDPSetTile(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_4b, 0, 256, G_TX_LOADTILE, 0, 0, 0, 0, 0, 0, 0);
+        gDPLoadSync(GFX1++);
+        gDPLoadTLUTCmd(GFX1++, G_TX_LOADTILE, 15);
+    }
+    gDPPipeSync(GFX1++);
+
+    yy = y << 2;
+    while (tiles-- > 0 && height > 0)
+    {
+        h = (height < tileh) ? height : tileh;
+
+        gDPSetTextureImage(GFX1++, G_IM_FMT_CI, G_IM_SIZ_16b, 1, src);
+        gDPSetTile(GFX1++, G_IM_FMT_CI, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0, 0, 0, 0, 0, 0, 0);
+        gDPLoadSync(GFX1++);
+        gDPLoadBlock(GFX1++, G_TX_LOADTILE, 0, 0, (tilew >> 1) - 1, 0);
+        gDPPipeSync(GFX1++);
+        if (bit8)
+        {
+            gDPSetTile(GFX1++, G_IM_FMT_CI, G_IM_SIZ_8b, (width >> 3), 0, G_TX_RENDERTILE, 0, 0, 0, 0, 0, 0, 0);
+        }
+        else
+        {
+            gDPSetTile(GFX1++, G_IM_FMT_CI, G_IM_SIZ_4b, (width >> 4), 0, G_TX_RENDERTILE, 0, 0, 0, 0, 0, 0, 0);
+        }
+        gDPSetTileSize(GFX1++, G_TX_RENDERTILE, 0, 0, ((width - 1) << 2), ((tileh - 1) << 2));
+
+        /* half size: two texels per pixel */
+        gSPTextureRectangle(GFX1++, (x << 2), yy, ((x + spr->width / 2) << 2), yy + (h << 1),
+                            G_TX_RENDERTILE, 0, 0, (2 << 10), (2 << 10));
+        yy += h << 1;
+        height -= h;
+        src += tilew;
+    }
+
+    globallump = -1;
 }

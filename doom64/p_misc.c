@@ -178,7 +178,13 @@ void T_CountdownTimer(delay_t *timer) // 8000E1CC
 
 void P_ExitLevel(void) // 8000E220
 {
-	nextmap = gamemap + 1;
+	if (!MP_ExitsAllowed())
+		return; /* [MP] Allow DM Exit off (P_UseSpecialLine already stops exit lines and macros) */
+	/* [MP] extended episodes / multiplayer follow the map table */
+	if (MP_ACTIVE() || gamemap >= LASTLEVEL)
+		nextmap = MP_NextMap(gamemap, false);
+	else
+		nextmap = gamemap + 1;
 	P_SpawnDelayTimer(15, G_CompleteLevel);
 }
 
@@ -195,6 +201,9 @@ void P_ExitLevel(void) // 8000E220
 void P_SecretExitLevel(int map) // 8000E25C
 {
     int delaytics;
+
+	if (!MP_ExitsAllowed())
+		return; /* [MP] Allow DM Exit off */
 
     if (map < LASTLEVEL)
         delaytics = 15;
@@ -658,12 +667,21 @@ void P_SetMovingCamera(line_t *line) // 8000F2F8
     }
 }
 
+/* [MP] the shared light table's full factor: in a per-player multiplayer game it stays at normal (100) and each
+   view scales its own copy for its player's brightness and goggles (MP_UseViewLights) */
+static int P_BaseLightFactor(void)
+{
+    if (MP_PERPLAYER())
+        return 100;
+    return brightness + 100;
+}
+
 void P_RefreshBrightness(void) // 8000f410
 {
     int factor;
 
-    factor = brightness + 100;
-    if (factor < infraredFactor) {
+    factor = P_BaseLightFactor();
+    if (factor < infraredFactor && !MP_PERPLAYER()) {
         factor = infraredFactor;
     }
 
@@ -684,6 +702,8 @@ void P_SetLightFactor(int lightfactor) // 8000F458
     int h, s, v;
     int factor;
     int i;
+
+    mp_lightserial++; /* [MP] per-view copies must follow */
 
     maplight = maplights;
     light = lights;
@@ -758,9 +778,9 @@ void P_SetLightFactor(int lightfactor) // 8000F458
 void T_FadeInBrightness(fadebright_t *fb) // 8000f610
 {
     fb->factor += 2;
-    if (fb->factor >= (brightness + 100))
+    if (fb->factor >= P_BaseLightFactor())
     {
-        fb->factor = (brightness + 100);
+        fb->factor = P_BaseLightFactor();
         P_RemoveThinker(&fb->thinker);
     }
 

@@ -46,11 +46,11 @@ extern int globalcm;   // 800A68fC r_local.h
 OSThread	idle_thread;                        // 800A4A18
 u64	idle_stack[SYS_IDLE_STACKSIZE/sizeof(u64)]; // 800979E0
 
-#define SYS_MAIN_STACKSIZE 0xA000
+#define SYS_MAIN_STACKSIZE 0x10000 /* [MP] was 0xA000 */
 OSThread	main_thread;                        // 800A4BC8
 u64	main_stack[SYS_MAIN_STACKSIZE/sizeof(u64)]; // 80099A00
 
-#define SYS_TICKER_STACKSIZE 0x1000
+#define SYS_TICKER_STACKSIZE 0x2000 /* [MP] was 0x1000; margin only (real fix for the audio crashes was -funsigned-char) */
 OSThread	sys_ticker_thread;                          // 800A4D78
 u64	sys_ticker_stack[SYS_TICKER_STACKSIZE/sizeof(u64)]; // 800A3A00
 
@@ -609,6 +609,8 @@ void I_Error(char *error, ...) // 80005F30
     D_vsprintf (buffer, error, args);
     va_end (args);
 
+    I_DebugLog("[d64ss] I_Error: %s", buffer); // [MP] USB debug log
+
     while (true)
     {
         I_ClearFrame();
@@ -633,6 +635,25 @@ typedef struct
 int I_GetControllerData(void) // 800060D0
 {
     return ((pad_t*)gamepad_data)->pad_data;
+}
+
+/* [MP] Pad n in the game's packed format: buttons << 16 | stick_x << 8 | stick_y.
+   Returns 0 for a pad that is unplugged or failed to answer. */
+int I_GetPadData(int pad)
+{
+    OSContPad *cp;
+
+    if ((pad < 0) || (pad >= MAXCONTROLLERS))
+        return 0;
+
+    if (!(gamepad_bit_pattern & (1 << pad)))
+        return 0;
+
+    cp = &gamepad_data[pad];
+    if (cp->errno != 0)
+        return 0;
+
+    return ((u32)cp->button << 16) | ((u32)(u8)cp->stick_x << 8) | (u32)(u8)cp->stick_y;
 }
 
 void I_CheckGFX(void) // 800060E8

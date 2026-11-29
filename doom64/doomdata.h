@@ -198,6 +198,8 @@ typedef struct
 #define MTF_NODEATHMATCH    1024   /* Don't spawn in deathmatch games */
 #define MTF_NONETGAME       2048   /* Don't spawn in standard netgame mode */
 #define MTF_NIGHTMARE       4096   /* [kex] Nightmare thing */
+#define MTF_DMWEAPON        0x2000 /* [MP] deathmatch-only extra weapon/ammo added by mapconv (DM flag "DM Weapons") */
+#define MTF_DMPOWERUP       0x4000 /* [MP] deathmatch-only extra powerup added by mapconv (DM flag "DM Powerups") */
 
 /*
 //Psx Doom

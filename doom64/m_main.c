@@ -1,6 +1,7 @@
 /* m_main.c -- menu routines */
 
 #include "doomdef.h"
+#include "d64ss_version.h"
 #include "r_local.h"
 #include "st_main.h"
 
@@ -81,6 +82,7 @@ char *ControlText[] =   //8007517C
 #define M_TXT48 "COLORS"     // [GEC] NEW CHEAT CODE
 #define M_TXT49 "FULL BRIGHT"   // [GEC] NEW CHEAT CODE
 #define M_TXT50 "FILTER"   // [GEC] NEW CHEAT CODE
+#define M_TXT51 "Multiplayer"   // [MP]
 
 char *MenuText[] =   // 8005ABA0
 {
@@ -94,13 +96,15 @@ char *MenuText[] =   // 8005ABA0
     M_TXT35, M_TXT36, M_TXT37, M_TXT38, M_TXT39,
     M_TXT40, M_TXT41, M_TXT42, M_TXT43, M_TXT44,
     M_TXT45, M_TXT46, M_TXT47,
-    M_TXT48, M_TXT49, M_TXT50  // [GEC] NEW
+    M_TXT48, M_TXT49, M_TXT50,  // [GEC] NEW
+    M_TXT51                     // [MP]
 };
 
-menuitem_t Menu_Title[2] = // 8005A978
+menuitem_t Menu_Title[3] = // 8005A978
 {
-    { 14, 115, 190 },   // New Game
-	{ 11, 115, 210 },   // Options
+    { 14, 115, 180 },   // New Game
+    { 51, 115, 200 },   // Multiplayer [MP]
+	{ 11, 115, 220 },   // Options
 };
 
 #if ENABLE_NIGHTMARE == 1
@@ -127,6 +131,16 @@ menuitem_t Menu_Options[6] = // 8005A9C0
     {  2, 102, 120},    // Display
     {  3, 102, 140},    // Password
     {  6, 102, 160},    // Return
+};
+
+/* [MP] Options without Password (no passwords in multiplayer or the added episodes) */
+menuitem_t Menu_OptionsMP[5] =
+{
+    {  0, 102, 60 },    // Control Pad
+    { 41, 102, 80 },    // Control Stick
+    {  1, 102, 100},    // Volume
+    {  2, 102, 120},    // Display
+    {  6, 102, 140},    // Return
 };
 
 menuitem_t Menu_Volume[4] = // 8005AA08
@@ -250,7 +264,7 @@ int EnableExpPak;       // 800A55A8
 
 int MenuIdx = 0;                // 8005A7A4
 int text_alpha = 255;           // 8005A7A8
-int ConfgNumb = 0;              // 8005A7AC
+int ConfgNumb = 6;              // 8005A7AC ([MP] default: Modern 2; was 0)
 int Display_X = 0;              // 8005A7B0
 int Display_Y = 0;              // 8005A7B4
 boolean enable_messages = true; // 8005A7B8
@@ -268,15 +282,15 @@ int TempConfiguration[13] = // 8005A80C
     PAD_L_TRIG, PAD_R_TRIG, PAD_A, PAD_B, PAD_Z_TRIG
 };
 
-int ActualConfiguration[13] = // 8005A840
+int ActualConfiguration[13] = // 8005A840 ([MP] starts as Modern 2, DefaultConfiguration[6]; was Default 1)
 {
-    PAD_RIGHT, PAD_LEFT, PAD_UP, PAD_DOWN,
+    0, 0, PAD_UP, PAD_DOWN,
     PAD_Z_TRIG,
-    PAD_RIGHT_C, PAD_UP_C, PAD_LEFT_C, PAD_DOWN_C,
-    PAD_L_TRIG, PAD_R_TRIG, PAD_A, PAD_B
+    PAD_L_TRIG, PAD_R_TRIG, PAD_L_TRIG, 0,
+    PAD_LEFT, PAD_RIGHT, PAD_B, PAD_A
 };
 
-int DefaultConfiguration[5][13] = // 8005A840
+int DefaultConfiguration[7][13] = // 8005A840 ([MP] + Modern 1, Modern 2)
 {
     // Default 1
     {
@@ -323,6 +337,36 @@ int DefaultConfiguration[5][13] = // 8005A840
         PAD_A, PAD_RIGHT_C, PAD_UP_C, PAD_DOWN_C,
         PAD_Z_TRIG, PAD_L_TRIG, PAD_R_TRIG,
         PAD_B, PAD_LEFT_C
+    },
+
+    // [MP] Modern: d-pad moves/strafes, stick turns + moves (analog), Z fire, L run + use,
+    // C-left use, C-down map, B/C-up weapon left, A/C-right weapon right, R toggles autorun
+    {
+        0, 0,                           // turn right / left: analog stick only
+        PAD_UP, PAD_DOWN,               // forward, back
+        PAD_Z_TRIG,                     // attack
+        PAD_L_TRIG | PAD_LEFT_C,        // use
+        PAD_DOWN_C,                     // map
+        PAD_L_TRIG,                     // speed
+        0,                              // strafe modifier: none
+        PAD_LEFT, PAD_RIGHT,            // strafe left / right
+        PAD_B | PAD_UP_C,               // weapon backward
+        PAD_A | PAD_RIGHT_C             // weapon forward
+    },
+
+    // [MP] Modern 2: as Modern 1, but R opens the automap and the C buttons pick weapon groups like the
+    // Xbox/3DS D-pad (C-up shotguns, C-right chaingun/pistol, C-down rocket/chainsaw, C-left plasma/BFG/Unmaker)
+    {
+        0, 0,                           // turn right / left: analog stick only
+        PAD_UP, PAD_DOWN,               // forward, back
+        PAD_Z_TRIG,                     // attack
+        PAD_L_TRIG,                     // use
+        PAD_R_TRIG,                     // map
+        PAD_L_TRIG,                     // speed
+        0,                              // strafe modifier: none
+        PAD_LEFT, PAD_RIGHT,            // strafe left / right
+        PAD_B,                          // weapon backward
+        PAD_A                           // weapon forward
     }
 };
 
@@ -339,9 +383,10 @@ int M_RunTitle(void) // 80007630
     MenuItem = Menu_Title;
     MenuCall = M_MenuTitleDrawer;
     text_alpha = 0;
-    itemlines = 2;
+    itemlines = 3;
     cursorpos = 0;
     last_ticon = 0;
+    mp_startgame = false;
 
     S_StartMusic(116);
 
@@ -352,7 +397,19 @@ int M_RunTitle(void) // 80007630
     if (exit == ga_timeout)
         return ga_timeout;
 
-    G_InitNew(startskill, startmap, ga_nothing);
+    I_SaveSettings(); // [MP]
+
+    if (mp_startgame)
+    {
+        /* [MP] splitscreen game from the Multiplayer menu */
+        mp_startgame = false;
+        G_InitNew(mpsettings.skill, mpsettings.map, (mpsettings.mode == gt_coop) ? gt_coop : gt_deathmatch);
+        G_RunGame();
+        MP_ClearGame();
+        return 0;
+    }
+
+    G_InitNew(startskill, startmap, gt_single);
     G_RunGame();
 
     return 0;
@@ -611,6 +668,14 @@ extern mapthing_t *spawnlist;   // 800A5D74
 extern int spawncount;          // 800A5D78
 extern int gobalcheats; // [GEC]
 
+#ifdef XPAD
+/* [XPAD] PsyDoomX menu buttons for a twin-stick pad: B and Back go back (what Start does in these menus),
+   only A and the right trigger confirm. Mapped onto N64 bits by the platform: B -> B, Back -> C-up,
+   A -> C-right, RT -> Z. */
+#define XPAD_MENU_BACK  (PAD_B|PAD_UP_C)
+#define XPAD_MENU_OK    (PAD_RIGHT_C|PAD_Z_TRIG)
+#endif
+
 int M_MenuTicker(void) // 80007E0C
 {
     unsigned int buttons, oldbuttons;
@@ -624,8 +689,8 @@ int M_MenuTicker(void) // 80007E0C
     if ((gamevbls < gametic) && ((gametic & 3) == 0))
         MenuAnimationTic = MenuAnimationTic + 1 & 7;
 
-    buttons = M_ButtonResponder(ticbuttons[0]);
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = M_ButtonResponder(ticbuttons[menuplayer]);
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     /* exit menu if button press */
     if (buttons != 0)
@@ -669,7 +734,12 @@ int M_MenuTicker(void) // 80007E0C
             }
         }
 
-        if ((buttons & PAD_START) && !(oldticbuttons[0] & PAD_START))
+#ifdef XPAD
+        if (((buttons & PAD_START) && !(oldticbuttons[menuplayer] & PAD_START)) ||
+            ((ticxpad[menuplayer] & XP_ACTIVE) && (buttons & XPAD_MENU_BACK) && !(oldbuttons & XPAD_MENU_BACK)))
+#else
+        if ((buttons & PAD_START) && !(oldticbuttons[menuplayer] & PAD_START))
+#endif
         {
             if ((MenuItem == Menu_Title) ||
                 (MenuItem == Menu_ControllerPakBad) ||
@@ -692,6 +762,10 @@ int M_MenuTicker(void) // 80007E0C
 
                 if (truebuttons)
                     truebuttons = (0 < (buttons & ALL_BUTTONS));
+#ifdef XPAD
+                if (ticxpad[menuplayer] & XP_ACTIVE)
+                    truebuttons = ((buttons & XPAD_MENU_OK) && ((buttons ^ oldbuttons) & XPAD_MENU_OK));
+#endif
 
                 switch(MenuItem[cursorpos].casepos)
                 {
@@ -956,12 +1030,21 @@ int M_MenuTicker(void) // 80007E0C
                         S_StartSound(NULL, sfx_pistol);
                         M_SaveMenuData();
 
-                        MenuItem = Menu_Options;
-                        itemlines = 6;
+                        if (MP_ACTIVE() || (DrawerStatus == 1 && gamemap >= LASTLEVEL))
+                        {
+                            MenuItem = Menu_OptionsMP;
+                            itemlines = 5;
+                        }
+                        else
+                        {
+                            MenuItem = Menu_Options;
+                            itemlines = 6;
+                        }
                         MenuCall = M_MenuTitleDrawer;
                         cursorpos = 0;
 
                         exit = MiniLoop(M_FadeInStart, M_FadeOutStart, M_MenuTicker, M_MenuGameDrawer);
+                        I_SaveSettings(); // [MP] options/bindings to the cartridge EEPROM
                         M_RestoreMenuData((exit == ga_exit));
 
                         if (exit == ga_exit)
@@ -1029,6 +1112,14 @@ int M_MenuTicker(void) // 80007E0C
                     }
                     break;
 
+                case 51: // Multiplayer [MP]
+                    if (truebuttons)
+                    {
+                        S_StartSound(NULL, sfx_pistol);
+                        return M_MultiplayerMenu();
+                    }
+                    break;
+
                 case 15: // Be Gentle!
                 case 16: // Bring it on!
                 case 17: // I own Doom!
@@ -1074,6 +1165,8 @@ int M_MenuTicker(void) // 80007E0C
                         MenuCall = M_FeaturesDrawer;
                         cursorpos = 0;
                         m_actualmap = gamemap;
+                        if (m_actualmap < 1 || m_actualmap > 27)
+                            m_actualmap = 1; /* [MP] LIMEWAR / BD64 maps (40+) are past the MapInfo table */
 
                         exit = MiniLoop(M_FadeInStart,M_FadeOutStart,M_MenuTicker,M_MenuGameDrawer);
                         M_RestoreMenuData((exit == 8));
@@ -1513,9 +1606,10 @@ void M_MenuTitleDrawer(void) // 80008E7C
     {
         ST_DrawString(-1, 20, "Choose Your Skill...", text_alpha | 0xc0000000);
     }
-    else if (MenuItem == Menu_Options)
+    else if ((MenuItem == Menu_Options) || (MenuItem == Menu_OptionsMP))
     {
         ST_DrawString(-1, 20, "Options", text_alpha | 0xc0000000);
+        ST_DrawString(-1, 200, "Version " D64SS_VERSION, text_alpha | 0xffffff00); /* [MP] */
     }
     else if (MenuItem == Menu_Quit)
     {
@@ -1550,7 +1644,7 @@ void M_MenuTitleDrawer(void) // 80008E7C
 
 void M_FeaturesDrawer(void) // 800091C0
 {
-    char *text, textbuff[16];
+    char *text, textbuff[32]; /* [MP] was 16: "Main Engineering" and "Eye of the Storm" (16 + NUL) overran it */
     menuitem_t *item;
     int i;
 
@@ -1864,8 +1958,8 @@ int M_ScreenTicker(void) // 8000A0F8
     if ((gamevbls < gametic) && ((gametic & 3) == 0))
         MenuAnimationTic = MenuAnimationTic + 1 & 7;
 
-    buttons = M_ButtonResponder(ticbuttons[0]);
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = M_ButtonResponder(ticbuttons[menuplayer]);
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     if (!(buttons & ALL_JPAD))
     {
@@ -2095,8 +2189,8 @@ int M_SavePakTicker(void) // 8000A804
         MenuAnimationTic = MenuAnimationTic + 1 & 7;
     }
 
-    buttons = M_ButtonResponder(ticbuttons[0]);
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = M_ButtonResponder(ticbuttons[menuplayer]);
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     if ((buttons != oldbuttons) && (buttons & PAD_START)) {
         return ga_exit;
@@ -2308,8 +2402,8 @@ int M_LoadPakTicker(void) // 8000AFE4
         MenuAnimationTic = MenuAnimationTic + 1 & 7;
     }
 
-    buttons = M_ButtonResponder(ticbuttons[0]);
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = M_ButtonResponder(ticbuttons[menuplayer]);
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     if (!(buttons & ALL_JPAD))
     {
@@ -2431,8 +2525,8 @@ int M_CenterDisplayTicker(void) // 8000B4C4
     unsigned int buttons, oldbuttons;
     int exit;
 
-    buttons = M_ButtonResponder(ticbuttons[0]);
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = M_ButtonResponder(ticbuttons[menuplayer]);
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     if ((buttons == oldbuttons) || !(buttons & PAD_START))
     {
@@ -2494,7 +2588,7 @@ int M_ControlPadTicker(void) // 8000B694
         MenuAnimationTic = MenuAnimationTic + 1 & 7;
     }
 
-    buttons = M_ButtonResponder(ticbuttons[0] & 0xffff);
+    buttons = M_ButtonResponder(ticbuttons[menuplayer] & 0xffff);
 
     if (!(buttons & ALL_JPAD))
     {
@@ -2535,8 +2629,8 @@ int M_ControlPadTicker(void) // 8000B694
         }
     }
 
-    buttons = ticbuttons[0] & 0xffff0000;
-    oldbuttons = oldticbuttons[0] & 0xffff0000;
+    buttons = ticbuttons[menuplayer] & 0xffff0000;
+    oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
     if (buttons & PAD_START)
     {
@@ -2558,7 +2652,7 @@ int M_ControlPadTicker(void) // 8000B694
                     if (buttons & (PAD_DOWN|PAD_RIGHT))
                     {
                         ConfgNumb += 1;
-                        if(ConfgNumb > 4)
+                        if(ConfgNumb > MP_NUMPRESETS - 1)
                             ConfgNumb = 0;
                     }
                 }
@@ -2566,12 +2660,13 @@ int M_ControlPadTicker(void) // 8000B694
                 {
                     ConfgNumb -= 1;
                     if (ConfgNumb < 0)
-                        ConfgNumb = 4;
+                        ConfgNumb = MP_NUMPRESETS - 1;
                 }
 
                 if ((buttons & (ALL_BUTTONS|ALL_JPAD)) != 0)
                 {
                     D_memcpy(ActualConfiguration, DefaultConfiguration[ConfgNumb], (13 * sizeof(int)));
+                    mpsettings.preset[0] = 0; /* [MP] changed here: multiplayer player 1 follows Options > Control Pad */
                     S_StartSound(NULL, sfx_switch2);
                     return 0;
                 }
@@ -2584,6 +2679,7 @@ int M_ControlPadTicker(void) // 8000B694
                     if ((code & buttons) != 0)
                     {
                         TempConfiguration[cursorpos + 12] = code;
+                        mpsettings.preset[0] = 0; /* [MP] custom layout: multiplayer player 1 follows it */
                         S_StartSound(NULL,sfx_switch2);
                         return 0;
                     }
@@ -2628,7 +2724,10 @@ void M_ControlPadDrawer(void) // 8000B988
                 }
             }
 
-            sprintf(buffer, *text, ConfgNumb + 1);
+            if ((lpos == 0) && (ConfgNumb >= 5))
+                sprintf(buffer, "default: modern %d", ConfgNumb - 4); /* [MP] */
+            else
+                sprintf(buffer, *text, ConfgNumb + 1);
             ST_DrawString(80, ((lpos - linepos) * 18) + 68, buffer, text_alpha | 0xc0000000);
 
             lpos += 1;

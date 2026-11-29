@@ -3,6 +3,7 @@
 #include "doomdef.h"
 #include "p_local.h"
 #include "sounds.h"
+#include "p_dmfix.h"
 
 void G_PlayerReborn (int player);
 
@@ -39,6 +40,7 @@ mobj_t *P_SpawnMobj (fixed_t x, fixed_t y, fixed_t z, mobjtype_t type) // 80018a
 	mobj->health = info->spawnhealth;
 	mobj->reactiontime = info->reactiontime;
 	mobj->alpha = info->alpha;
+	mobj->palette = info->palette; // [MP]
 
 	/* do not set the state with P_SetMobjState, because action routines can't */
 	/* be called yet */
@@ -97,14 +99,23 @@ extern boolean PB_CheckPosition(void);
 
 mobj_t *P_SpawnMapThing (mapthing_t *mthing) // 80018C24
 {
-	int			i, bit;
+	int			i, bit, type;
 	mobj_t		*mobj;
 	fixed_t		x,y,z;
 	mobj_t		tmp_mobj;
 
-	if (mthing->type == MAXPLAYERS)
+	/* [MP] player starts 1-4 and deathmatch starts */
+	if ((mthing->type >= 1) && (mthing->type <= MAXPLAYERS))
 	{
-		playerstarts[0] = *mthing;
+		playerstarts[mthing->type - 1] = *mthing;
+		playerstartset[mthing->type - 1] = true;
+		return NULL;
+	}
+
+	if (mthing->type == 11)
+	{
+		if (numdmstarts < MAXDMSTARTS)
+			deathmatchstarts[numdmstarts++] = *mthing;
 		return NULL;
 	}
 
@@ -128,10 +139,15 @@ mobj_t *P_SpawnMapThing (mapthing_t *mthing) // 80018C24
 	if (!(mthing->options & bit) )
 		return NULL;
 
+	/* [MP] Mutator: pickups swapped or taken out (mp_mutator.c); mthing itself is left as it is */
+	type = MU_MapThingType(mthing);
+	if (type < 0)
+		return NULL;	/* (0 is a real type: MT_CAMERA, the scripted camera spots) */
+
 	/* find which type to spawn */
 	for (i = 0; i < NUMMOBJTYPES; i++)
 	{
-		if (mthing->type == mobjinfo[i].doomednum)
+		if (type == mobjinfo[i].doomednum)
 			break;
 	}
 
@@ -139,6 +155,13 @@ mobj_t *P_SpawnMapThing (mapthing_t *mthing) // 80018C24
     {
 		I_Error ("P_SpawnMapThing: Unknown type %d at (%d, %d)",mthing->type , mthing->x, mthing->y);
     }
+
+	/* [MP] deathmatch/netgame flags, monster setting */
+	if (!MP_SpawnThingFilter(mthing, i))
+	{
+		DM_SkippedThing(mthing); // [MP] its death/pickup trigger can't fire (p_dmfix.c)
+		return NULL;
+	}
 
     //
     // [d64] check if spawn is valid
@@ -214,6 +237,22 @@ mobj_t *P_SpawnMapThing (mapthing_t *mthing) // 80018C24
 
 void P_SpawnPlayer(/*mapthing_t *mthing*/) // 80018F94
 {
+	MU_LevelSetup(); // [MP] Mutator: Full Randomizer (mp_mutator.c), before the trigger fixes look at the things
+	CTF_LevelSetup(); // [MP] Capture the Flag: bases, start teams, flags (mp_ctf.c)
+	DM_LevelSetup(); // [MP] deathmatch trigger fixes (p_dmfix.c); before the bots build their route graph
+
+	if (MP_ACTIVE())
+	{
+		MP_SpawnPlayers(); // [MP] all players, coop/DM starts
+		return;
+	}
+
+	P_SpawnPlayerAt(0, &playerstarts[0]);
+}
+
+/* [MP] Spawn player 'playernum' at 'spot' (the original P_SpawnPlayer body, generalised). */
+void P_SpawnPlayerAt(int playernum, mapthing_t *spot)
+{
 	player_t	*p;
 	fixed_t		x,y,z;
 	mobj_t		*mobj;
@@ -221,31 +260,31 @@ void P_SpawnPlayer(/*mapthing_t *mthing*/) // 80018F94
 	int levelnum;
 	int skill;
 
-	//if (!playeringame[mthing->type-1])
-		//return;						/* not playing */
-
-	p = &players[0];
+	p = &players[playernum];
 
 	if (p->playerstate == PST_REBORN)
-		G_PlayerReborn(0);
+		G_PlayerReborn(playernum);
     else
     {
         p->killcount = 0;
         p->secretcount = 0;
         p->itemcount = 0;
     }
+	DM_GiveKeys(p); // [MP] deathmatch: all six keys on every spawn
+	MU_PlayerLoadout(p); // [MP] Mutator: its weapons only
 
-	x = playerstarts[0].x << FRACBITS;
-	y = playerstarts[0].y << FRACBITS;
+	x = spot->x << FRACBITS;
+	y = spot->y << FRACBITS;
 
 	z = ONFLOORZ;
 	mobj = P_SpawnMobj (x,y,z, MT_PLAYER);
 
-	mobj->angle  = ANG45 * (playerstarts[0].angle/45);
+	mobj->angle  = ANG45 * (spot->angle/45);
 	mobj->player = p;
 	mobj->health = p->health;
-	mobj->tid    = playerstarts[0].tid;
-    mobj->z      = mobj->z + (playerstarts[0].z << FRACBITS);
+	mobj->tid    = spot->tid;
+    mobj->z      = mobj->z + (spot->z << FRACBITS);
+    mobj->palette = MP_TEAMS() ? MP_TeamPalette(MP_Team(playernum)) : playernum; // [MP] PALPLAY0..3: green, red, aqua, blue; Team Deathmatch: the team's
 	p->mo = mobj;
 	p->playerstate = PST_LIVE;
 	p->refire = 0;
@@ -258,9 +297,14 @@ void P_SpawnPlayer(/*mapthing_t *mthing*/) // 80018F94
 	p->viewheight = VIEWHEIGHT;
 	p->automapscale = 850;
 	p->viewz = mobj->z + VIEWHEIGHT;
-	cameratarget = p->mo;
 
-	P_SetupPsprites (0);		/* setup gun psprite	 */
+	if ((playernum == 0) || (cameratarget == NULL) || (cameratarget->player == NULL))
+		cameratarget = players[0].mo ? players[0].mo : p->mo;
+
+	if (MP_ACTIVE())
+		MP_Telefrag(mobj); // [MP] don't spawn inside someone
+
+	P_SetupPsprites (playernum);		/* setup gun psprite	 */
 
     if (doPassword != 0)
     {
@@ -408,7 +452,7 @@ void P_SpawnBlood (fixed_t x, fixed_t y, fixed_t z, int damage) // 800192B8
 mobj_t *P_SpawnMissile (mobj_t *source, mobj_t *dest, fixed_t xoffs, fixed_t yoffs, fixed_t heightoffs, mobjtype_t type) // 80019410
 {
 	mobj_t		*th;
-	angle_t		an;
+	angle_t		an = 0; /* [fix] uninitialised in RE */
 	int			dist;
 	int			speed;
 	fixed_t     x, y, z;

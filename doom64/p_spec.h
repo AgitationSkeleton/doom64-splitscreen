@@ -647,6 +647,14 @@ extern int         macroidx1;          // 800A6120
 extern int         macroidx2;          // 800A6124
 
 int P_StartMacro(int macroindex, line_t *line, mobj_t *thing); // 80021088
+boolean P_MacroExits(int macroindex); // [MP]
+/* [MP] Parallel Scripts (p_macros.c): extra macro slots */
+void P_InitMacroSlots(void);
+boolean P_MacroRunning(int index);      /* 0-based macro index */
+int P_RunningMacros(int *out);          /* out[8]: running macro indices */
+boolean P_AnyMacroActive(void);
+void P_StopMacro(int index);
+void P_MacroThinkerRemoved(thinker_t *thinker);
 int P_SuspendMacro(void); // 80021148
 void P_ToggleMacros(int tag, boolean toggleon); // 80021214
 void P_RunMacros(void); // 8002126C

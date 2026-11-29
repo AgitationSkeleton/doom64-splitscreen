@@ -10,6 +10,10 @@
 
 #include "graph.h" // debug
 
+/* [MP] debug counters: 0 triggers, 1 no sequence slot, 2 no track slot, 3 max seqs active,
+   4 voices stolen, 5 notes dropped, 6 notes started, 7 max tracks active */
+int snd_dbg[8];
+
 #ifndef NOUSEWESSCODE
 //./seqload.h
 //./wessapi.h
@@ -847,8 +851,12 @@ int wess_seq_structrig(sequence_data *psq_info,
 			break;
 		}
 	}
+	snd_dbg[0]++;
+	if (pm_stat->seqs_active > snd_dbg[3]) snd_dbg[3] = pm_stat->seqs_active;
+	if (pm_stat->trks_active > snd_dbg[7]) snd_dbg[7] = pm_stat->trks_active;
 	if (i == limit)
 	{
+		snd_dbg[1]++;
 		wess_enable();
 		return (0); /* no sequence work area available */
 	}
@@ -931,6 +939,7 @@ int wess_seq_structrig(sequence_data *psq_info,
 			return (i + 1);
 		}
 		else {
+			snd_dbg[2]++;
 			return (0);
 		}
 	}

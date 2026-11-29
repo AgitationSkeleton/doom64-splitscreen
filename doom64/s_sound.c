@@ -23,6 +23,8 @@ extern int MusVolume;
 extern void wess_set_tweaks2(WessTweakAttr *attr);
 extern void wess_get_tweaks2(WessTweakAttr *attr);
 
+int snd_heapend; /* [MP] debug: audio heap bytes used */
+
 void S_Init(void) // 80029590
 {
 	int audioHeapEnd;
@@ -41,7 +43,10 @@ void S_Init(void) // 80029590
 
 	//PRINTF_D(WHITE, "S_Init: Start");
 
-	alHeapInit(&sys_aheap, (u8 *)audio_heap, AUDIO_HEAP_SIZE);
+	if (AUDIO_HEAP_ISBIG)
+		alHeapInit(&sys_aheap, (u8 *)AUDIO_HEAP_BIG_BASE, AUDIO_HEAP_BIG);
+	else
+		alHeapInit(&sys_aheap, (u8 *)audio_heap, AUDIO_HEAP_SIZE);
 
 	//PRINTF_D(WHITE, "base %x", (int)&sys_aheap.base);
 	//PRINTF_D(WHITE, "cur %x", (int)&sys_aheap.cur);
@@ -57,6 +62,22 @@ void S_Init(void) // 80029590
 	tweak.dma_buffers = 40;
 	tweak.dma_messages = 56;
 	tweak.dma_buffer_length = 0x600;
+	/* [MP] The stock limits (24 voices, 25 tracks, 26 sequences, shared with the music) are fine for
+	   single player, but a 4-player deathmatch asks for far more sounds at once: in a bot match over half
+	   of all sound triggers found no free track and were silently dropped, and the surviving high-priority
+	   pain grunts stole the voices of everything else. Give the engine room.
+	   Needs the Expansion Pak's bigger heap; every voice also needs its own sample DMAs each frame, so the
+	   DMA buffers and messages grow with it. */
+	if (AUDIO_HEAP_ISBIG)
+	{
+		tweak.mask |= TWEAK_VOICES | TWEAK_UPDATES | TWEAK_SEQUENCES | TWEAK_TRACKS;
+		tweak.voices = 32;
+		tweak.updates = 96;
+		tweak.sequences = 48;
+		tweak.tracks = 48;
+		tweak.dma_buffers = 64;
+		tweak.dma_messages = 96;
+	}
 	wess_set_tweaks(&tweak);
 
 	/* init audio */
@@ -108,12 +129,13 @@ void S_Init(void) // 80029590
 	//this call may result in decompression callbacks
 	wess_seq_range_load(0, wess_seq_loader_count(), seqptr);
 
-	audioHeapEnd = (int)alHeapAlloc(&sys_aheap, 1, 4) - (int)&audio_heap;
+	audioHeapEnd = (int)alHeapAlloc(&sys_aheap, 1, 4) - (int)sys_aheap.base;
 	audioHeapEnd += 16;
 
 	//PRINTF_D(WHITE, "audioHeapEnd %x", audioHeapEnd);
 
-	if (audioHeapEnd > AUDIO_HEAP_SIZE)
+	snd_heapend = audioHeapEnd; /* [MP] debug */
+	if (audioHeapEnd > (AUDIO_HEAP_ISBIG ? AUDIO_HEAP_BIG : AUDIO_HEAP_SIZE))
 		I_Error("S_Init: Audio heap overflow");
 
 	S_SetSoundVolume(SfxVolume);
@@ -185,18 +207,101 @@ int S_SoundStatus(int seqnum) // 8002993C
         return SND_INACTIVE;
 }
 
+/* [MP] Player number of a sound origin, or -1. Doors, lifts and other sector sounds pass the sector's
+   degenmobj_t (x, y, z, subsec: 16 bytes) cast to mobj_t, so its 'player' field is unrelated sector memory:
+   only a pointer that really lies inside players[] counts. (Reading it unchecked crashed on lift sounds.) */
+static int S_OriginPlayer(mobj_t *origin)
+{
+    player_t *pl;
+
+    if (origin == NULL)
+        return -1;
+    if ((u32)origin >= (u32)&sectors[0] && (u32)origin < (u32)&sectors[numsectors])
+        return -1; /* sector sound origin */
+    pl = origin->player;
+    if (pl < &players[0] || pl >= &players[MAXPLAYERS])
+        return -1;
+    return (int)(pl - players);
+}
+
+extern int wess_volsteal;
+
+/* [MP] player whose volume a sound without a position uses (pickup sounds set it), -1 = none */
+int mp_soundowner = -1;
+
+/* [MP] Volume (0..100) of the player who hears a sound: the listener MP_SoundListener picked (the nearest human),
+   the menu owner for menu sounds while paused, the player a pickup sound belongs to, else the loudest human
+   setting (sounds everyone hears at full volume: boss deaths, the intermission). */
+static int S_ListenerVolume(mobj_t *origin, mobj_t *listener)
+{
+	int p, v, best;
+
+	if (origin == NULL)
+	{
+		if (mp_soundowner >= 0)
+			return MP_SfxVolume(mp_soundowner);
+		if (gamepaused)
+			return MP_SfxVolume(menuplayer);
+	}
+	else
+	{
+		p = S_OriginPlayer(listener);
+		if (p >= 0)
+			return MP_SfxVolume(p);
+	}
+
+	best = 0;
+	for (p = 0; p < MAXPLAYERS; p++)
+	{
+		if (!playeringame[p] || playerisbot[p])
+			continue;
+		v = MP_SfxVolume(p);
+		if (v > best)
+			best = v;
+	}
+	return best;
+}
+
+#define S_PAINGAP   (TICRATE * 3 / 10)  /* [MP] min tics between two pain grunts of one player (0.3 s) */
+
+boolean s_muted = false;   /* [MP] p_dmfix.c: no sounds while it opens the map's gates at level start */
+
 void S_StartSound(mobj_t *origin, int sound_id) // 80029970
 {
 	int flags;
 	int vol;
 	int pan;
 	TriggerPlayAttr attr;
+	mobj_t *listener;
+
+	if (s_muted)
+		return;
+
+	/* [MP] One pain grunt per player at a time. The game plays sfx_plrpain on every damage call (each shotgun
+	   pellet, chaingun bullet, plasma ball) and again from the pain state, so in deathmatch one blast stacked
+	   7-8 grunts from the same player: in a bot match pain was the most frequent sound by far (193 vs 46
+	   gunshots in 40 s), far louder than one grunt and hogging the voices. Vanilla single player rarely hits
+	   this and keeps its behaviour. */
+	if (MP_ACTIVE() && sound_id == sfx_plrpain)
+	{
+		static int lastpain[MAXPLAYERS];
+		int pp = S_OriginPlayer(origin);
+		if (pp >= 0)
+		{
+			if ((unsigned)(gametic - lastpain[pp]) < S_PAINGAP)
+				return;
+			lastpain[pp] = gametic;
+		}
+	}
 
 	if (disabledrawing == false)
 	{
-		if (origin && (origin != cameratarget))
+		/* [MP] in splitscreen, the nearest human player hears the sound */
+		listener = MP_ACTIVE() ? MP_SoundListener(origin) : cameratarget;
+
+		if (origin && listener && (origin != listener))
 		{
-			if (!S_AdjustSoundParams(cameratarget, origin, &vol, &pan))
+			if (!S_AdjustSoundParams(listener, origin, &vol, &pan))
 			{
 				return;
 			}
@@ -205,6 +310,26 @@ void S_StartSound(mobj_t *origin, int sound_id) // 80029970
 		{
 			vol = 127;
 			pan = 64;
+		}
+
+		/* [MP] bots a little quieter than humans at the same distance (they fight right next to you
+		   and share the player sounds) */
+		if (MP_ACTIVE() && S_OriginPlayer(origin) >= 0 && playerisbot[S_OriginPlayer(origin)])
+			vol = (vol * 5) / 6;
+
+		/* [MP] your own pain/death grunts play at full volume with no distance falloff and drowned
+		   out the rest of the game: bring them down to the level of a nearby sound */
+		if (origin && origin == listener && S_OriginPlayer(origin) >= 0 &&
+			(sound_id == sfx_plrpain || sound_id == sfx_plrdie || sound_id == sfx_oof))
+			vol = 80;
+
+		/* [MP] each splitscreen player's own sound volume (pause menu) scales what they hear; the master
+		   volume runs at full in such a game (MP_SetupGame) */
+		if (MP_PERPLAYER())
+		{
+			vol = (vol * S_ListenerVolume(origin, listener)) / 100;
+			if (vol <= 0)
+				return;
 		}
 
 		attr.mask = (TRIGGER_VOLUME | TRIGGER_PAN | TRIGGER_REVERB);
@@ -225,6 +350,7 @@ void S_StartSound(mobj_t *origin, int sound_id) // 80029970
 			}
 		}
 
+		wess_volsteal = MP_ACTIVE(); /* [MP] volume-aware voice stealing in multiplayer (n64cmd.c) */
 		wess_seq_trigger_type_special(sound_id, (unsigned long)origin, &attr);
 	}
 }

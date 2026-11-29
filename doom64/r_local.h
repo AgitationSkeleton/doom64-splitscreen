@@ -83,6 +83,9 @@ typedef	struct
 	void		*specialdata;		/* thinker_t for reversable actions */
 	VINT		linecount;
 	struct line_s	**lines;			/* [linecount] size */
+#ifdef R_INTERP
+	fixed_t     ifloor, iceil, cfloor, cceil;   /* [R_INTERP] previous tic / real heights */
+#endif
 } sector_t;
 
 typedef struct

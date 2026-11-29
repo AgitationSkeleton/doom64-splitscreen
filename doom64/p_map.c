@@ -138,7 +138,7 @@ fixed_t		closedist;  // 800A56F4
 ================
 */
 
-boolean P_CheckUseHeight(line_t *line) // 80016858
+boolean P_CheckUseHeight(line_t *line, mobj_t *user) // 80016858 ([MP] + user: was players[0].mo)
 {
     int flags;
     fixed_t rowoffset;
@@ -162,10 +162,11 @@ boolean P_CheckUseHeight(line_t *line) // 80016858
     else
         return true;
 
-    if((check < players[0].mo->z))
+    /* [MP] measured from the player who pressed use (it compared against player 1 for everyone) */
+    if((check < user->z))
         return false;
 
-    if((players[0].mo->z + (64*FRACUNIT)) < check)
+    if((user->z + (64*FRACUNIT)) < check)
         return false;
 
     return true;
@@ -346,7 +347,7 @@ void P_UseLines (player_t *player) // 80016C10
 		return;
 
 	if (!(closeline->special & MLU_USE) ||
-        !P_CheckUseHeight(closeline))
+        !P_CheckUseHeight(closeline, player->mo))
 		S_StartSound (player->mo, sfx_noway);
 	else
 		P_UseSpecialLine (closeline, player->mo);

@@ -24,8 +24,18 @@ extern u32 NextFrameIdx;
 
 memzone_t	*mainzone;
 
+#ifndef MEM_HEAP_SIZE
 #define MEM_HEAP_SIZE (0x26B510) // 2.41 MB
+#endif
+
+#ifdef MODERN_BUILD
+/* [MP] Heap starts after the framebuffers (doom64.ld) and runs to the end of RDRAM:
+   ~2.4 MB on a stock console, ~6.4 MB with the Expansion Pak (needed for splitscreen). */
+extern char _heapStart[];
+extern u32 osMemSize;
+#else
 extern u64 mem_heap[MEM_HEAP_SIZE / sizeof(u64)]; // 800BA2F0
+#endif
 
 /*
 ========================
@@ -42,8 +52,15 @@ void Z_Init (void) // 8002C8F0
 	byte	*mem;
 	int		size;
 
+#ifdef MODERN_BUILD
+	mem = (byte *)(u32)(((u32)_heapStart + 15) & ~15);
+	size = (int)((0x80000000 + osMemSize - 0x1000) - (u32)mem); /* small guard at the top */
+	if (AUDIO_HEAP_ISBIG)
+		size -= AUDIO_HEAP_BIG; /* [MP] the big audio heap sits above the zone */
+#else
 	mem = (byte *)(u32)(((u32)mem_heap + 15) & ~15);
 	size = (u32)(mem_heap+(MEM_HEAP_SIZE / sizeof(u64))) - (u32)mem;
+#endif
 
 	/* mars doesn't have a refzone */
 	mainzone = Z_InitZone(mem, size);

@@ -230,7 +230,7 @@ void R_RenderVoidSky(void) // 800256B4
 
     // Fill borders with SkyVoidColor
     gDPSetFillColor(GFX1++, SkyVoidColor);
-    gDPFillRectangle(GFX1++, 0, 0, SCREEN_WD-1, SCREEN_HT-1);
+    gDPFillRectangle(GFX1++, vp_x, vp_y, vp_x+vp_w-1, vp_y+vp_h-1); // [MP] current view
 }
 
 void R_RenderEvilSky(void) // 80025738
@@ -247,6 +247,9 @@ void R_RenderEvilSky(void) // 80025738
 
     if (Skyfadeback)
     {
+#ifdef R_INTERP
+        if (r_interpticked) /* [R_INTERP] fade per tic, not per drawn frame */
+#endif
         Skyfadeback += 4;
 
         if (Skyfadeback > 255)
@@ -273,7 +276,11 @@ void R_RenderClouds(void) // 80025878
 
     gDPSetPrimColorD64(GFX1++, 0, (lights[255].rgba >> 8), SkyCloudColor);
 
+#ifdef R_INTERP
+    if (!gamepaused && r_interpticked) /* [R_INTERP] scroll per tic, not per drawn frame */
+#else
     if (!gamepaused)
+#endif
     {
         SkyCloudOffsetX = (SkyCloudOffsetX - (viewcos >> 14)) & 16383;
         SkyCloudOffsetY = (SkyCloudOffsetY + (viewsin >> 13)) & 16383;
@@ -366,11 +373,11 @@ void R_RenderSkyPic(int lump, int yoffset) // 80025BDC
         gDPSetTile(GFX1++, G_IM_FMT_CI, G_IM_SIZ_8b, 32, 0, G_TX_RENDERTILE, 0, 0, 0, 0, 0, 8, 0);
         gDPSetTileSize(GFX1++, 0, 0, 0, ((256-1) << 2), ((tileh - 1) << 2));
 
-        gSPTextureRectangle(GFX1++, (0 << 2), (yl << 2),
-                                    (320 << 2), (yh << 2),
-                                    G_TX_RENDERTILE,
-                                    (ang << 5), (0 << 5),
-                                    (1 << 10), (1 << 10));
+        MP_TexRect((0 << 2), (yl << 2),
+                   (320 << 2), (yh << 2),
+                   G_TX_RENDERTILE,
+                   (ang << 5), (0 << 5),
+                   (1 << 10), (1 << 10), 0); // [MP] mapped into the current view
         src += (tileh << 8);
         yl = yh;
     }

@@ -264,6 +264,66 @@ void P_PlayerMobjThink (mobj_t *mobj) // 80022060
 
 #define MAXSENSIVITY    10
 
+#ifdef XPAD
+/*
+==================
+=
+= P_BuildMoveXPad
+=
+= [XPAD] PsyDoom Xbox (PsyDoomX) twin-stick movement: left stick moves and strafes at walk or run speed scaled by
+= deflection, right stick X turns with PsyDoomX's speed curve (600..1000, or 800..1400 running, mixed by deflection;
+= its units are per 15 Hz PSX tic << 17, so per 30 Hz tic they are << 16 for the same turn rate). The D-pad does
+= not move (it selects weapons). Buttons mapped to movement actions by the control preset still work.
+=
+==================
+*/
+
+static void P_BuildMoveXPad(player_t *player, int buttons, int oldbuttons, buttons_t *cbutton, int speed)
+{
+    int xp = ticxpad[PLAYERNUM(player)];
+    int fwd = XP_FORWARD(xp), side = XP_SIDE(xp), turn = XP_TURN(xp), a, lo, hi, ts;
+
+    buttons &= ~ALL_JPAD;
+    oldbuttons &= ~ALL_JPAD;
+
+    if (cbutton->BT_FORWARD & buttons)
+        player->forwardmove = forwardmove[speed];
+    else if (cbutton->BT_BACK & buttons)
+        player->forwardmove = -forwardmove[speed];
+    if (fwd)
+        player->forwardmove = (forwardmove[speed] * fwd) / 127;
+
+    if (buttons & cbutton->BT_STRAFELEFT)
+        player->sidemove -= sidemove[speed];
+    if (buttons & cbutton->BT_STRAFERIGHT)
+        player->sidemove += sidemove[speed];
+    if (side)
+        player->sidemove = (sidemove[speed] * side) / 127;
+
+    if (((buttons & cbutton->BT_LEFT) && (oldbuttons & cbutton->BT_LEFT)) ||
+        ((buttons & cbutton->BT_RIGHT) && (oldbuttons & cbutton->BT_RIGHT)))
+        player->turnheld++;
+    else
+        player->turnheld = 0;
+    if (player->turnheld >= SLOWTURNTICS)
+        player->turnheld = SLOWTURNTICS-1;
+
+    if (cbutton->BT_LEFT & buttons)
+        player->angleturn = angleturn[player->turnheld + (speed * SLOWTURNTICS)] << 17;
+    else if (cbutton->BT_RIGHT & buttons)
+        player->angleturn = -angleturn[player->turnheld + (speed * SLOWTURNTICS)] << 17;
+
+    if (turn)
+    {
+        a = (turn < 0) ? -turn : turn;
+        lo = speed ? 800 : 600;
+        hi = speed ? 1400 : 1000;
+        ts = (lo * (127 - a) + hi * a) / 127;
+        player->angleturn -= ((ts * turn) / 127) << 16;
+    }
+}
+#endif
+
 void P_BuildMove (player_t *player) // 80022154
 {
 	int         speed, sensitivity;
@@ -271,14 +331,41 @@ void P_BuildMove (player_t *player) // 80022154
 	mobj_t		*mo;
 	buttons_t	*cbutton;
 
-	cbutton = BT_DATA[0];
-	buttons = ticbuttons[0];
-	oldbuttons = oldticbuttons[0];
+	cbutton = BT_DATA[PLAYERNUM(player)];
+	buttons = ticbuttons[PLAYERNUM(player)];
+	oldbuttons = oldticbuttons[PLAYERNUM(player)];
 
     player->forwardmove = player->sidemove = player->angleturn = 0;
 
 	speed = (buttons & cbutton->BT_SPEED) > 0;
 	sensitivity = 0;
+
+	/* [MP] Modern 1: R toggles autorun; holding run (L) then walks. Modern 2 has R on the automap: L runs. */
+	if (MP_Preset(PLAYERNUM(player)) == 5)
+	{
+		/* single player and each multiplayer slot keep their own autorun */
+		int *autorun = MP_ACTIVE() ? &mp_autorun[PLAYERNUM(player)] : &sp_autorun;
+		if ((buttons & PAD_R_TRIG) && !(oldbuttons & PAD_R_TRIG))
+		{
+			*autorun ^= 1;
+			player->message = *autorun ? "Autorun ON" : "Autorun OFF";
+			player->messagetic = MSGTICS;
+		}
+		if (*autorun)
+			speed ^= 1;
+	}
+	/* [MP] splitscreen humans: Autorun from the pause menu works with every preset (Modern 1's R toggles the
+	   same setting, handled above) */
+	else if (MP_PERPLAYER() && !playerisbot[PLAYERNUM(player)] && mp_autorun[PLAYERNUM(player)])
+		speed ^= 1;
+
+#ifdef XPAD
+	if (ticxpad[PLAYERNUM(player)] & XP_ACTIVE)
+	{
+		P_BuildMoveXPad(player, buttons, oldbuttons, cbutton, speed);
+		goto xpad_done;
+	}
+#endif
 
 	/*  */
 	/* forward and backward movement  */
@@ -298,7 +385,12 @@ void P_BuildMove (player_t *player) // 80022154
 
         if(sensitivity >= MAXSENSIVITY || sensitivity <= -MAXSENSIVITY)
         {
-            player->forwardmove += (forwardmove[1] * sensitivity) / 80;
+            /* [MP] Modern preset: the stick honours run (walk unless running / autorun);
+               the classic presets keep Doom 64's always-run stick */
+            if (MP_IsModern(PLAYERNUM(player)))
+                player->forwardmove += (forwardmove[speed] * sensitivity) / 80;
+            else
+                player->forwardmove += (forwardmove[1] * sensitivity) / 80;
         }
     }
 
@@ -369,7 +461,7 @@ void P_BuildMove (player_t *player) // 80022154
 
             if(sensitivity >= MAXSENSIVITY || sensitivity <= -MAXSENSIVITY)
             {
-                sensitivity = (((M_SENSITIVITY * 800) / 100) + 233) * sensitivity;
+                sensitivity = (((MP_Sensitivity(PLAYERNUM(player)) * 800) / 100) + 233) * sensitivity; /* [MP] per player */
                 player->angleturn += (sensitivity / 80) << 17;
             }
         }
@@ -378,6 +470,9 @@ void P_BuildMove (player_t *player) // 80022154
 	/* */
 	/* if slowed down to a stop, change to a standing frame */
 	/* */
+#ifdef XPAD
+xpad_done:
+#endif
 	mo = player->mo;
 
 	if (!mo->momx && !mo->momy && player->forwardmove == 0 && player->sidemove == 0 )
@@ -571,7 +666,7 @@ void P_DeathThink (player_t *player) // 80022914
         deathmocktics = ticon;
     }
 
-	if (((ticbuttons[0] & (PAD_A|PAD_B|ALL_TRIG|ALL_CBUTTONS)) != 0) &&
+	if (((ticbuttons[PLAYERNUM(player)] & (PAD_A|PAD_B|ALL_TRIG|ALL_CBUTTONS)) != 0) &&
         (player->viewheight <= 8*FRACUNIT))
     {
 		player->playerstate = PST_REBORN;
@@ -680,6 +775,34 @@ void P_PlayerInSpecialSector (player_t *player, sector_t *sec) // 80022B1C
 =================
 */
 
+/* [MP] weapon groups (Modern 2 C buttons, the ports' D-pad), strongest first: pick the next owned weapon in group g
+   after 'weapon' (the first owned one when 'weapon' is not in the group) */
+static const weapontype_t weapongroups[4][3] = {
+	{ wp_supershotgun, wp_shotgun, wp_nochange },   /* C-up: shotguns */
+	{ wp_chaingun, wp_pistol, wp_nochange },        /* C-right: rapid */
+	{ wp_missile, wp_chainsaw, wp_nochange },       /* C-down: heavy */
+	{ wp_laser, wp_bfg, wp_plasma }                 /* C-left: Unmaker, BFG, plasma rifle */
+};
+
+static void P_WeaponGroup(player_t *player, int g, weapontype_t weapon)
+{
+	int i, n, cur = -1;
+
+	for (i = 0; i < 3; i++)
+		if (weapongroups[g][i] == weapon)
+			cur = i;
+	for (n = 1; n <= 3; n++)
+	{
+		i = (cur + n) % 3;
+		if (weapongroups[g][i] != wp_nochange && player->weaponowned[weapongroups[g][i]])
+		{
+			if (weapongroups[g][i] != weapon)
+				player->pendingweapon = weapongroups[g][i];
+			break;
+		}
+	}
+}
+
 void P_PlayerThink (player_t *player) // 80022D60
 {
 	int		     buttons, oldbuttons;
@@ -687,9 +810,11 @@ void P_PlayerThink (player_t *player) // 80022D60
 	weapontype_t weapon;
 	sector_t     *sec;
 
-	buttons = ticbuttons[0];
-	oldbuttons = oldticbuttons[0];
-	cbutton = BT_DATA[0];
+	buttons = ticbuttons[PLAYERNUM(player)];
+	oldbuttons = oldticbuttons[PLAYERNUM(player)];
+	cbutton = BT_DATA[PLAYERNUM(player)];
+
+	MU_PlayerThink(player); /* [MP] Mutator: infinite ammo */
 
 	/* */
 	/* check for weapon change */
@@ -727,6 +852,35 @@ void P_PlayerThink (player_t *player) // 80022D60
             if((int)weapon < NUMWEAPONS)
                 player->pendingweapon = weapon;
 		}
+		/* [MP] Modern 2: C buttons pick weapon groups, like the D-pad on the Xbox/3DS ports.
+		   Pressing a group again moves to the next owned weapon in it. */
+		if (MP_Preset(PLAYERNUM(player)) == 6)
+		{
+			static const int gbutton[4] = { PAD_UP_C, PAD_RIGHT_C, PAD_DOWN_C, PAD_LEFT_C };
+			int g, i, bound = 0;
+			for (i = 0; i < 13; i++)
+				bound |= ((int *)cbutton)[i];   /* a C button rebound to an action keeps that action */
+			for (g = 0; g < 4; g++)
+			{
+				if (!(buttons & gbutton[g]) || (oldbuttons & gbutton[g]) || (bound & gbutton[g]))
+					continue;
+				P_WeaponGroup(player, g, weapon);
+				break;
+			}
+		}
+#ifdef XPAD
+		/* [XPAD] PsyDoomX D-pad: the same weapon groups as Modern 2's C buttons (up shotguns, right chaingun/pistol,
+		   down rocket launcher/chainsaw, left Unmaker/BFG/plasma); a press picks the group's strongest owned weapon,
+		   pressing again moves on */
+		if (ticxpad[PLAYERNUM(player)] & XP_ACTIVE)
+		{
+			static int xpold[MAXPLAYERS];
+			int slot = XP_WEAPON(ticxpad[PLAYERNUM(player)]);
+			if ((slot >= 1) && (slot <= 4) && (slot != xpold[PLAYERNUM(player)]))
+				P_WeaponGroup(player, slot - 1, weapon);
+			xpold[PLAYERNUM(player)] = slot;
+		}
+#endif
 	}
 
 	if (!gamepaused)

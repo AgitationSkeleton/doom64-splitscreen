@@ -514,6 +514,7 @@ void T_LightMorph(lightmorph_t *lt) // 80016244
         return;
     }
 
+    mp_lightserial++; /* [MP] per-view light copies must follow */
     rgb = lights[lt->dest].rgba;
     lights[lt->src].rgba =
     (lt->r + ((lt->inc * (((rgb >> 24) & 0xff) - lt->r)) >> 8)) << 24 |

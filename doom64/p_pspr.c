@@ -69,11 +69,11 @@ void P_MovePsprites (player_t *player) // 8001B14C
 	pspdef_t	*psp;
 	state_t		*state;
 
-	ticremainder[0] += vblsinframe[0];
+	ticremainder[PLAYERNUM(player)] += vblsinframe[PLAYERNUM(player)];
 
-	while (ticremainder[0] >= 2)
+	while (ticremainder[PLAYERNUM(player)] >= 2)
 	{
-		ticremainder[0] -= 2;
+		ticremainder[PLAYERNUM(player)] -= 2;
 
 		psp = &player->psprites[0];
 		for (i=0 ; i<NUMPSPRITES ; i++, psp++)
@@ -487,7 +487,7 @@ void A_WeaponReady (player_t *player, pspdef_t *psp) // 8001B83C
 	/* check for fire */
 	/* */
 	/* the missile launcher and bfg do not auto fire */
-	if (ticbuttons[0] & BT_DATA[0]->BT_ATTACK)
+	if (ticbuttons[PLAYERNUM(player)] & BT_DATA[PLAYERNUM(player)]->BT_ATTACK)
 	{
 		P_FireWeapon (player);
 		return;
@@ -519,7 +519,7 @@ void A_ReFire (player_t *player, pspdef_t *psp) // 8001B91C
 	/* */
 	/* check for fire (if a weaponchange is pending, let it go through instead) */
 	/* */
-	if ((ticbuttons[0] & BT_DATA[0]->BT_ATTACK)
+	if ((ticbuttons[PLAYERNUM(player)] & BT_DATA[PLAYERNUM(player)]->BT_ATTACK)
 	&& player->pendingweapon == wp_nochange && player->health)
 	{
 		player->refire++;
@@ -1007,7 +1007,11 @@ void A_FireCGun (player_t *player, pspdef_t *psp) // 8001C3F8
 
 void A_BFGFlash(mobj_t* actor) // 8001C548
 {
-    players[0].bfgcount = 100;
+    /* [MP] flash the shooter's view, not always player 1 */
+    if (actor->target && actor->target->player)
+        actor->target->player->bfgcount = 100;
+    else
+        players[0].bfgcount = 100;
     actor->alpha = 170;
 }
 
@@ -1274,7 +1278,7 @@ extern fixed_t         aimfrac;        // 800A5720
 void A_FireLaser(player_t *player, pspdef_t *psp) // 8001CAC0
 {
     angle_t                 angleoffs;
-    angle_t                 spread;
+    angle_t                 spread = 0; /* [fix] uninitialised in RE */
     mobj_t                  *mobj;
     int                     lasercount;
     int                     i;

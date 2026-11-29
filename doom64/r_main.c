@@ -2,6 +2,7 @@
 
 #include "doomdef.h"
 #include "r_local.h"
+#include "st_main.h"
 
 /*===================================== */
 
@@ -98,6 +99,172 @@ angle_t     camviewpitch;   // 800A811C
 fixed_t     scrollfrac;     // 800A812C
 sector_t    *frontsector;	// 800A6340
 
+#ifdef R_INTERP
+/*
+==============================================================================
+=
+= [R_INTERP] Frame interpolation between simulation tics
+=
+= R_InterpSave keeps every mobj's, sector's and player view's state at the start of each tic. While a frame is
+= drawn between two tics, R_InterpBegin replaces the live values with ones blended between that saved state and
+= the current one (by r_interpfrac), and R_InterpEnd puts the live values back, so the simulation never sees them.
+= Anything that moved further than R_INTERP_SNAP in one tic (teleport, respawn) is drawn where it is.
+=
+==============================================================================
+*/
+
+int     r_interp = 0;
+fixed_t r_interpfrac = FRACUNIT;
+int     r_interpticked = 1;
+static int r_interptic;
+static int r_interpactive;
+
+extern mobj_t mobjhead;
+
+#define R_INTERP_SNAP   (64*FRACUNIT)
+#define R_IABS(x)       ((x) < 0 ? -(x) : (x))
+
+static fixed_t R_ILerp(fixed_t from, fixed_t to)
+{
+    return from + (fixed_t)(((long long)(to - from) * r_interpfrac) >> FRACBITS);
+}
+
+static angle_t R_ILerpAngle(angle_t from, angle_t to)
+{
+    return from + (angle_t)(((long long)(int)(to - from) * r_interpfrac) >> FRACBITS);
+}
+
+void R_InterpSave(void)
+{
+    mobj_t *mo;
+    sector_t *sec;
+    player_t *pl;
+    int i, p;
+
+    r_interptic++;
+
+    for (mo = mobjhead.next; mo != &mobjhead; mo = mo->next)
+    {
+        mo->ix = mo->x;
+        mo->iy = mo->y;
+        mo->iz = mo->z;
+        mo->iangle = mo->angle;
+        mo->itic = r_interptic;
+    }
+
+    for (i = 0, sec = sectors; i < numsectors; i++, sec++)
+    {
+        sec->ifloor = sec->floorheight;
+        sec->iceil = sec->ceilingheight;
+    }
+
+    for (p = 0, pl = players; p < MAXPLAYERS; p++, pl++)
+    {
+        pl->iviewz = pl->viewz;
+        for (i = 0; i < NUMPSPRITES; i++)
+        {
+            pl->ipsx[i] = pl->psprites[i].sx;
+            pl->ipsy[i] = pl->psprites[i].sy;
+        }
+    }
+}
+
+void R_InterpBegin(void)
+{
+    mobj_t *mo;
+    sector_t *sec;
+    player_t *pl;
+    int i, p;
+
+    r_interpactive = 0;
+    if (!r_interp || (r_interpfrac >= FRACUNIT) || (r_interptic == 0))
+        return;
+    r_interpactive = 1;
+
+    for (mo = mobjhead.next; mo != &mobjhead; mo = mo->next)
+    {
+        mo->cx = mo->x;
+        mo->cy = mo->y;
+        mo->cz = mo->z;
+        mo->cangle = mo->angle;
+
+        if (mo->itic != r_interptic)
+            continue;
+        if ((R_IABS(mo->x - mo->ix) > R_INTERP_SNAP) || (R_IABS(mo->y - mo->iy) > R_INTERP_SNAP) ||
+            (R_IABS(mo->z - mo->iz) > R_INTERP_SNAP))
+            continue;
+
+        mo->x = R_ILerp(mo->ix, mo->x);
+        mo->y = R_ILerp(mo->iy, mo->y);
+        mo->z = R_ILerp(mo->iz, mo->z);
+        mo->angle = R_ILerpAngle(mo->iangle, mo->angle);
+    }
+
+    for (i = 0, sec = sectors; i < numsectors; i++, sec++)
+    {
+        sec->cfloor = sec->floorheight;
+        sec->cceil = sec->ceilingheight;
+        sec->floorheight = R_ILerp(sec->ifloor, sec->floorheight);
+        sec->ceilingheight = R_ILerp(sec->iceil, sec->ceilingheight);
+    }
+
+    for (p = 0, pl = players; p < MAXPLAYERS; p++, pl++)
+    {
+        pl->cviewz = pl->viewz;
+        if (R_IABS(pl->viewz - pl->iviewz) <= R_INTERP_SNAP)
+            pl->viewz = R_ILerp(pl->iviewz, pl->viewz);
+
+        for (i = 0; i < NUMPSPRITES; i++)
+        {
+            pl->cpsx[i] = pl->psprites[i].sx;
+            pl->cpsy[i] = pl->psprites[i].sy;
+            if ((R_IABS(pl->psprites[i].sx - pl->ipsx[i]) <= R_INTERP_SNAP) &&
+                (R_IABS(pl->psprites[i].sy - pl->ipsy[i]) <= R_INTERP_SNAP))
+            {
+                pl->psprites[i].sx = R_ILerp(pl->ipsx[i], pl->psprites[i].sx);
+                pl->psprites[i].sy = R_ILerp(pl->ipsy[i], pl->psprites[i].sy);
+            }
+        }
+    }
+}
+
+void R_InterpEnd(void)
+{
+    mobj_t *mo;
+    sector_t *sec;
+    player_t *pl;
+    int i, p;
+
+    if (!r_interpactive)
+        return;
+    r_interpactive = 0;
+
+    for (mo = mobjhead.next; mo != &mobjhead; mo = mo->next)
+    {
+        mo->x = mo->cx;
+        mo->y = mo->cy;
+        mo->z = mo->cz;
+        mo->angle = mo->cangle;
+    }
+
+    for (i = 0, sec = sectors; i < numsectors; i++, sec++)
+    {
+        sec->floorheight = sec->cfloor;
+        sec->ceilingheight = sec->cceil;
+    }
+
+    for (p = 0, pl = players; p < MAXPLAYERS; p++, pl++)
+    {
+        pl->viewz = pl->cviewz;
+        for (i = 0; i < NUMPSPRITES; i++)
+        {
+            pl->psprites[i].sx = pl->cpsx[i];
+            pl->psprites[i].sy = pl->cpsy[i];
+        }
+    }
+}
+#endif /* R_INTERP */
+
 /*============================================================================= */
 
 /*
@@ -108,10 +275,15 @@ sector_t    *frontsector;	// 800A6340
 ==============
 */
 
+Mtx R_ProjectionMatrixWide; // [MP] 2-player 320x120 views: same horizontal FOV, half the vertical
+Mtx R_ProjectionMatrixTall; // [MP] 2-player 160x240 views (vertical split): ~74 deg horizontal, 2:3
+
 void R_Init(void) // 800233E0
 {
     R_InitData();
     guFrustum(&R_ProjectionMatrix, -8.0f, 8.0f, -6.0f, 6.0f, 8.0f, 3808.0f, 1.0f);
+    guFrustum(&R_ProjectionMatrixWide, -8.0f, 8.0f, -3.0f, 3.0f, 8.0f, 3808.0f, 1.0f);
+    guFrustum(&R_ProjectionMatrixTall, -6.0f, 6.0f, -9.0f, 9.0f, 8.0f, 3808.0f, 1.0f);
 
     /*PRINTF_D2(WHITE, 0, 10, "R_ProjectionMatrix[0][0] %x", R_ProjectionMatrix.m[0][0]);
     PRINTF_D2(WHITE, 0, 11, "R_ProjectionMatrix[0][1] %x", R_ProjectionMatrix.m[0][1]);
@@ -146,25 +318,35 @@ void R_RenderPlayerView(void) // 80023448
 	fixed_t pitch;
 	fixed_t Fnear, FnearA, FnearB;
 	fixed_t sin, cos;
+	mobj_t *cam;
 
-	viewplayer = &players[0];
+	/* [MP] each splitscreen view renders its own player; a scripted (non-player)
+	   camera is shared by every view */
+	viewplayer = mp_viewplayer ? mp_viewplayer : &players[0];
 
-    if (cameratarget == players[0].mo)
+	cam = cameratarget;
+	if ((cam == NULL) || (cam->player != NULL))
+		cam = viewplayer->mo;
+
+	if (MP_ACTIVE())
+		ST_UpdateFlashPlayer(viewplayer);
+
+    if (cam == viewplayer->mo)
     {
-        viewz = players[0].viewz;
-        pitch = players[0].recoilpitch >> ANGLETOFINESHIFT;
+        viewz = viewplayer->viewz;
+        pitch = viewplayer->recoilpitch >> ANGLETOFINESHIFT;
     }
     else
     {
-        viewz = cameratarget->z;
+        viewz = cam->z;
         pitch = camviewpitch >> ANGLETOFINESHIFT;
     }
 
-    viewx = cameratarget->x;
-    viewy = cameratarget->y;
+    viewx = cam->x;
+    viewy = cam->y;
     viewz += quakeviewy;
 
-	viewangle = cameratarget->angle + quakeviewx;
+	viewangle = cam->angle + quakeviewx;
 	viewcos = finecosine[viewangle >> ANGLETOFINESHIFT];
 	viewsin = finesine[viewangle >> ANGLETOFINESHIFT];
 
@@ -265,7 +447,7 @@ void R_RenderPlayerView(void) // 80023448
     // Phase 3
     R_RenderAll();
 
-    if (cameratarget == viewplayer->mo)
+    if (cam == viewplayer->mo)
         R_RenderPSprites();
 }
 

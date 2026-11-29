@@ -61,9 +61,9 @@ void AM_Control (player_t *player) // 800004F4
 	if (gamepaused)
         return;
 
-    cbuttons = BT_DATA[0];
-    buttons = ticbuttons[0];
-    oldbuttons = oldticbuttons[0];
+    cbuttons = BT_DATA[PLAYERNUM(player)];
+    buttons = ticbuttons[PLAYERNUM(player)];
+    oldbuttons = oldticbuttons[PLAYERNUM(player)];
 
     if (player->playerstate != PST_LIVE)
     {
@@ -184,6 +184,22 @@ void AM_Control (player_t *player) // 800004F4
         player->automapy = am_box[BOXBOTTOM];
     }
 
+    /* [MP] Modern presets: L is held to pan (it is use), so the d-pad zooms instead of L/R */
+    if (MP_IsModern(PLAYERNUM(player)))
+    {
+        if (buttons & PAD_UP)
+            player->automapscale -= 32;
+        if (buttons & PAD_DOWN)
+            player->automapscale += 32;
+        if (player->automapscale < MINSCALE)
+            player->automapscale = MINSCALE;
+        if (player->automapscale > MAXSCALE)
+            player->automapscale = MAXSCALE;
+        ticbuttons[PLAYERNUM(player)] &= ~(PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT |
+                                           PAD_L_TRIG | PAD_R_TRIG | 0xffff);
+        return;
+    }
+
     /* Zoom scale in */
     if (buttons & PAD_L_TRIG)
     {
@@ -202,7 +218,7 @@ void AM_Control (player_t *player) // 800004F4
             player->automapscale = MAXSCALE;
     }
 
-    ticbuttons[0] &= ~(cbuttons->BT_LEFT | cbuttons->BT_RIGHT |
+    ticbuttons[PLAYERNUM(player)] &= ~(cbuttons->BT_LEFT | cbuttons->BT_RIGHT |
                        cbuttons->BT_FORWARD | cbuttons->BT_BACK |
                        PAD_L_TRIG | PAD_R_TRIG | 0xffff);
 }
@@ -240,10 +256,10 @@ void AM_Drawer (void) // 800009AC
 
     /* Fill borders with black */
     gDPSetFillColor(GFX1++, GPACK_RGBA5551(0,0,0,0) << 16 | GPACK_RGBA5551(0,0,0,0));
-    gDPFillRectangle(GFX1++, 0, 0, SCREEN_WD-1, SCREEN_HT-1);
+    gDPFillRectangle(GFX1++, vp_x, vp_y, vp_x+vp_w-1, vp_y+vp_h-1); // [MP] current view
     gDPSetRenderMode(GFX1++, G_RM_OPA_CI, G_RM_AA_OPA_SURF2);
 
-    p = &players[0];
+    p = mp_viewplayer ? mp_viewplayer : &players[0]; // [MP]
 
     scale = (p->automapscale << 16);
     xpos = p->mo->x;
@@ -371,6 +387,33 @@ void AM_Drawer (void) // 800009AC
 		}
 	}
 
+    /* [MP] co-op: teammates' arrows in their player colours (not in deathmatch) */
+    if (MP_COOP())
+    {
+        static const int teamcolors[MAXPLAYERS] = { 0x00E000FF, 0xE00000FF, 0x00D0D0FF, 0x3050FFFF };
+
+        for (i = 0; i < MAXPLAYERS; i++)
+        {
+            mo = players[i].mo;
+            if (!playeringame[i] || &players[i] == p || mo == NULL || mo == &emptymobj || mo->health <= 0)
+                continue;
+
+            I_CheckGFX();
+            AM_DrawThings(mo->x, mo->y, mo->angle, teamcolors[i]);
+
+            if (p->automapflags & AF_LINES)
+            {
+                gSPLine3D(GFX1++, 0, 1, 0 /*flag*/);
+                gSPLine3D(GFX1++, 1, 2, 0 /*flag*/);
+                gSPLine3D(GFX1++, 2, 0, 0 /*flag*/);
+            }
+            else
+            {
+                gSP1Triangle(GFX1++, 0, 1, 2, 0 /*flag*/);
+            }
+        }
+    }
+
 	/* SHOW PLAYERS */
     AM_DrawThings(p->mo->x, p->mo->y, p->mo->angle, am_plycolor << 16 | 0xff);
 
@@ -381,19 +424,21 @@ void AM_Drawer (void) // 800009AC
         gSPLine3D(GFX1++, 2, 0, 0 /*flag*/);
 
         gDPPipeSync(GFX1++);
-        gDPSetScissor(GFX1++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WD, SCREEN_HT);
+        gDPSetScissor(GFX1++, G_SC_NON_INTERLACE, vp_x, vp_y, vp_x+vp_w, vp_y+vp_h); // [MP]
     }
     else
     {
         gSP1Triangle(GFX1++, 0, 1, 2, 0 /*flag*/);
     }
 
+    if (MP_NumViews() > 1)
+        return; // [MP] splitscreen: HUD is drawn by MP_DrawHud
 
     if (enable_messages)
     {
         if (p->messagetic <= 0)
         {
-            sprintf(map_name, "LEVEL %d: %s", gamemap, MapInfo[gamemap].name);
+            sprintf(map_name, "LEVEL %d: %s", gamemap, MP_MapName(gamemap));
             ST_Message(20, 20, map_name, 0xffffffff);
         }
         else

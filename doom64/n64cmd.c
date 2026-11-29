@@ -72,6 +72,13 @@ void(*drv_cmds[19])(track_status *) =
 };
 
 extern unsigned char	master_sfx_volume;
+extern int snd_dbg[8]; /* [MP] debug counters, wessapi.c */
+/* [MP] debug, per sequence number (sound id): notes started, times its voice was stolen, patch priority */
+int snd_seqstart[128], snd_seqstolen[128], snd_seqprio[128];
+/* [MP] current target volume of each synth voice (for volume-aware stealing) and its switch */
+unsigned short snd_voicevol[64];
+int wess_volsteal = 0;
+#define S_DbgSeq(pvs) ((pssbase + (ptsbase + (pvs)->track)->seq_owner)->seq_num & 127)
 extern unsigned char	master_mus_volume;
 extern unsigned char	pan_status;
 extern int	            enabledecay;
@@ -287,6 +294,7 @@ void TriggerN64Voice(voice_status *voice_stat) // 80037A64
 	}
 
 	adjvol = voice_stat->patchmaps->attack_level * (volume >> 0xd) >> 7;
+	snd_voicevol[voice_stat->refindx & 63] = (unsigned short)adjvol; /* [MP] */
 
 	//Pitch
 	if (pts->pitch_cntrl == 0)
@@ -702,6 +710,7 @@ void N64_VolumeMod(track_status *ptk_stat) // 800386D8
 					}
 
 					adjvol = volume >> 0xd;
+					snd_voicevol[pvs->refindx & 63] = (unsigned short)adjvol; /* [MP] */
 					deltaTime = 1000;
 
 					alSynSetVol(&alGlobals->drvr, &voice[pvs->refindx], (s16)adjvol, (ALMicroTime)deltaTime);
@@ -962,8 +971,60 @@ void N64_voicenote(track_status *ptk_stat,
 	unsigned int pabstime_tmp;
 	unsigned int priority_tmp;
 	voice_status *voice_tmp;
+	int gotfree = 0; /* [MP] debug */
 
 	//PRINTF_D2(WHITE,0,15,"N64_voicenote");
+
+	/* [MP] Volume-aware voice stealing (multiplayer only, wess_volsteal). With every voice busy, the stock rule
+	   below steals the OLDEST voice of equal or lower priority whatever its loudness, so in a 4-player
+	   deathmatch a far-away bot's shot at volume 10 cut off your own gunfire at 127 a moment after it
+	   started (about 40 steals a second); short front-loaded pain grunts survived that, gunfire and screams
+	   did not. Here: lowest priority first, then the quietest voice (a releasing voice counts as silent), then
+	   the oldest; and a new note that is quieter than every equal-priority candidate is dropped instead. */
+	if (wess_volsteal)
+	{
+		int i, v, newvol, bestvol = 0x7fffffff, bestprio = 0x100;
+		unsigned long besttime = 0xFFFFFFFF;
+		voice_status *best = (voice_status *)0x0;
+
+		newvol = patchmap->attack_level * ((velnum * patchmap->volume * ptk_stat->volume_cntrl *
+			((ptk_stat->sndclass == SNDFX_CLASS) ? master_sfx_volume : master_mus_volume)) >> 0xd) >> 7;
+
+		pvs = pvsbase;
+		for (i = 0; i < nvss; i++, pvs++)
+		{
+			if (!(pvs->flags & VOICE_ACTIVE))
+			{
+				N64_voiceon(pvs, ptk_stat, patchmap, patchinfo, keynum, velnum);
+				snd_dbg[6]++;
+				snd_seqstart[(pssbase + ptk_stat->seq_owner)->seq_num & 127]++;
+				return;
+			}
+			if (pvs->priority > patchmap->priority)
+				continue;
+			v = (pvs->flags & VOICE_RELEASE) ? 0 : snd_voicevol[pvs->refindx];
+			if (pvs->priority < bestprio ||
+				(pvs->priority == bestprio && (v < bestvol || (v == bestvol && pvs->pabstime < besttime))))
+			{
+				best = pvs;
+				bestprio = pvs->priority;
+				bestvol = v;
+				besttime = pvs->pabstime;
+			}
+		}
+		if (best && (bestprio < patchmap->priority || bestvol <= newvol))
+		{
+			snd_dbg[4]++;
+			snd_seqstolen[S_DbgSeq(best)]++;
+			N64_voiceparmoff(best);
+			N64_voiceon(best, ptk_stat, patchmap, patchinfo, keynum, velnum);
+			snd_dbg[6]++;
+			snd_seqstart[(pssbase + ptk_stat->seq_owner)->seq_num & 127]++;
+		}
+		else
+			snd_dbg[5]++; /* every candidate is louder (or higher priority): skip this note */
+		return;
+	}
 
 	found_one = 0;
 
@@ -983,6 +1044,7 @@ void N64_voicenote(track_status *ptk_stat,
 			lowtime = pabstime_tmp;
 			N64_voiceon(pvs, ptk_stat, patchmap, patchinfo, keynum, velnum);
 			found_one = 0;
+			gotfree = 1; /* [MP] debug */
 			break;
 		}
 
@@ -1038,8 +1100,18 @@ void N64_voicenote(track_status *ptk_stat,
 
 	if (found_one != 0)
 	{
+		snd_dbg[4]++; /* [MP] debug: voice stolen */
+		snd_seqstolen[S_DbgSeq(pvsact)]++;
 		N64_voiceparmoff(pvsact);
 		N64_voiceon(pvsact, ptk_stat, patchmap, patchinfo, keynum, velnum);
+	}
+	else if (!gotfree)
+		snd_dbg[5]++; /* [MP] debug: note dropped, every voice busy with higher priority */
+	snd_dbg[6]++;     /* [MP] debug: notes started */
+	{
+		int sq = (pssbase + ptk_stat->seq_owner)->seq_num & 127;
+		snd_seqstart[sq]++;
+		snd_seqprio[sq] = patchmap->priority;
 	}
 }
 

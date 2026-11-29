@@ -178,7 +178,7 @@ int 	P_PointOnDivlineSide (fixed_t x, fixed_t y, divline_t *line);
 void 	P_MakeDivline (line_t *li, divline_t *dl);
 fixed_t P_InterceptVector (divline_t *v2, divline_t *v1);
 int 	P_BoxOnLineSide (fixed_t *tmbox, line_t *ld);
-boolean P_CheckUseHeight(line_t *line);
+boolean P_CheckUseHeight(line_t *line, mobj_t *user);
 
 extern	fixed_t opentop, openbottom, openrange;//,,800A5748
 extern	fixed_t	lowfloor;
