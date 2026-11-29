@@ -29,6 +29,7 @@ int         mp_fragwinner = -1;
 int          mp_leveltic;    /* tics since the level started (mp_ctf.c uses it too) */
 
 int vp_x = 0, vp_y = 0, vp_w = SCREEN_WD, vp_h = SCREEN_HT;
+int mp_viewproj = 0;    /* the current view's projection: 0 normal, 1 wide (320x120), 2 tall (160x240) */
 
 mpsettings_t mpsettings =
 {
@@ -1227,6 +1228,7 @@ void MP_SetViewport(int view)
 
     n = MP_NumViews();
     MP_ViewRect(view, n, &vp_x, &vp_y, &vp_w, &vp_h, &proj);
+    mp_viewproj = proj;
 
     mp_viewnum = view;
     mp_viewplayer = &players[view];
@@ -1252,7 +1254,7 @@ void MP_SetViewport(int view)
 
 void MP_ResetViewport(void)
 {
-    vp_x = 0; vp_y = 0; vp_w = SCREEN_WD; vp_h = SCREEN_HT;
+    vp_x = 0; vp_y = 0; vp_w = SCREEN_WD; vp_h = SCREEN_HT; mp_viewproj = 0;
     mp_viewnum = 0;
     mp_viewplayer = NULL;
 
@@ -1333,10 +1335,21 @@ void MP_TexRect(int x1, int y1, int x2, int y2, int tile, int s, int t, int dsdx
 
     X1 = cx + ((x1 - rx) * num) / den;
     X2 = cx + ((x2 - rx) * num) / den;
-    Y1 = cy + ((y1 - ry) * num) / den;
-    Y2 = cy + ((y2 - ry) * num) / den;
     dsdx = (dsdx * den) / num;
-    dtdy = (dtdy * den) / num;
+    if (mode == 0 && vp_h * SCREEN_WD > vp_w * SCREEN_HT)
+    {
+        /* sky in a view taller than the screen's shape (the 2-player vertical split): scaled by the width it
+           would cover only half the view's height, leaving the top empty; scale it vertically by the height */
+        Y1 = cy + ((y1 - ry) * vp_h) / SCREEN_HT;
+        Y2 = cy + ((y2 - ry) * vp_h) / SCREEN_HT;
+        dtdy = (dtdy * SCREEN_HT) / vp_h;
+    }
+    else
+    {
+        Y1 = cy + ((y1 - ry) * num) / den;
+        Y2 = cy + ((y2 - ry) * num) / den;
+        dtdy = (dtdy * den) / num;
+    }
 
     left = vp_x * 4;
     top = vp_y * 4;
@@ -1364,6 +1377,57 @@ static void MP_CenterMessage(int y, char *text, int color)
 static char *keynames[NUMCARDS] = { "B", "Y", "R", "B", "Y", "R" };
 static int   keycolors[NUMCARDS] = { 0x4060ffff, 0xffff40ff, 0xff4040ff, 0x4060ffff, 0xffff40ff, 0xff4040ff };
 
+/* word-wrap 'in' to lines of at most maxchars visible characters (colour codes take no room), joined by newlines for
+   ST_Message; a word longer than a line is broken */
+static void MP_WrapText(char *out, int outsize, const char *in, int maxchars)
+{
+    int len = 0, o = 0, linestart = 0, lastspace = -1, col = 0, i;
+    char c;
+
+    if (maxchars < 4)
+        maxchars = 4;
+    for (i = 0; in[i] && o < outsize - 2; i++)
+    {
+        c = in[i];
+        if (c == '\n')
+        {
+            out[o++] = c;
+            linestart = o;
+            lastspace = -1;
+            col = 0;
+            continue;
+        }
+        out[o++] = c;
+        if (c >= MSG_RED && c <= MSG_WHITE)
+            continue;                       /* colour code: no width */
+        if (c == ' ')
+            lastspace = o - 1;
+        col++;
+        if (col > maxchars)
+        {
+            if (lastspace > linestart)
+            {
+                out[lastspace] = '\n';     /* break at the last space */
+                linestart = lastspace + 1;
+            }
+            else
+            {
+                /* one long word: break before this character */
+                out[o - 1] = '\n';
+                if (o < outsize - 2)
+                    out[o++] = c;
+                linestart = o - 1;
+            }
+            lastspace = -1;
+            /* count the visible characters already on the new line */
+            for (col = 0, len = linestart; len < o; len++)
+                if (!(out[len] >= MSG_RED && out[len] <= MSG_WHITE))
+                    col++;
+        }
+    }
+    out[o] = 0;
+}
+
 void MP_DrawHud(player_t *player)
 {
     char buf[32];
@@ -1386,8 +1450,11 @@ void MP_DrawHud(player_t *player)
     alpha = player->messagetic << 3;
     if (enable_messages && alpha > 0 && player->message)
     {
+        char wrapped[160];
         if (alpha > 255) alpha = 255;
-        ST_Message(x, top, player->message, alpha | 0xffffff00);
+        /* narrow views (3 and 4 players): wrap to the view's width instead of running past its edge */
+        MP_WrapText(wrapped, sizeof(wrapped), player->message, (vp_w - ml - mr) / 8);
+        ST_Message(x, top, wrapped, alpha | 0xffffff00);
     }
 
     if (player->playerstate == PST_DEAD)

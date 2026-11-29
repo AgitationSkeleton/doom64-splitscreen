@@ -101,6 +101,7 @@ extern boolean  playerisbot[MAXPLAYERS];
 extern int      numhumans;          /* human players in the current game (1 in single player) */
 extern int      menuplayer;         /* pad that owns menus (who paused) */
 extern int      mp_viewnum;         /* view currently being drawn */
+extern int      mp_viewproj;        /* its projection: 0 normal, 1 wide, 2 tall (the 2-player vertical split) */
 extern int      mp_localplayer;     /* [LOCAL] -1: every human is on this machine (N64). >= 0: networked port, this
                                        machine shows only that player (one view, its HUD, sound and flash) */
 extern player_t *mp_viewplayer;     /* player of the view being drawn */
