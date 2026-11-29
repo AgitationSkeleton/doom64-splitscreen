@@ -1,5 +1,5 @@
 {
-  "engine_size": 505952,
+  "engine_size": 506608,
   "boot_range": [
     64,
     4096
@@ -10,7 +10,7 @@
   "wad": 3740592,
   "align": 16,
   "rom_size_mb": 16,
-  "version": "1.0.1",
-  "source_commit": "8f69414b5944ec44a24162a43195abdd0df3b0fd",
+  "version": "1.0.2",
+  "source_commit": "6653dcd6f83a59d1c831d1cc9a5b9c5d64829fb3",
   "source_dirty": false
 }
