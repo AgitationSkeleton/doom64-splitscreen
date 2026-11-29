@@ -1,0 +1,16 @@
+{
+  "engine_size": 505952,
+  "boot_range": [
+    64,
+    4096
+  ],
+  "wmd": 2097152,
+  "wsd": 2144736,
+  "wdd": 2227424,
+  "wad": 3740592,
+  "align": 16,
+  "rom_size_mb": 16,
+  "version": "1.0.0",
+  "source_commit": "db7e684dd5b8806104e5bc25368ac1842dbb61c2",
+  "source_dirty": false
+}
