@@ -10,7 +10,7 @@
   "wad": 3740592,
   "align": 16,
   "rom_size_mb": 16,
-  "version": "1.0.0",
-  "source_commit": "db7e684dd5b8806104e5bc25368ac1842dbb61c2",
+  "version": "1.0.1",
+  "source_commit": "8f69414b5944ec44a24162a43195abdd0df3b0fd",
   "source_dirty": false
 }
