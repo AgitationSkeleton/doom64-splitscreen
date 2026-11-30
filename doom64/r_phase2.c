@@ -292,6 +292,12 @@ void R_RenderClouds(void) // 80025878
     D_memcpy(VTX1, SkyCloudVertex, sizeof(Vtx)*4);
     if (mp_viewproj == 2)
         VTX1[0].v.ob[1] = VTX1[1].v.ob[1] = 180; /* [MP] tall view: its frustum reaches 1.5x higher */
+    if (r_viewxscale != FRACUNIT)
+    {
+        int k;   /* [3DS] widescreen: the 5:3 frustum reaches 1.25x wider (the quad ended at x/z = 1) */
+        for (k = 0; k < 4; k++)
+            VTX1[k].v.ob[0] = VTX1[k].v.ob[0] * 5 / 4;
+    }
 
     VTX1[0].v.tc[0] = x;
     VTX1[1].v.tc[0] = x + (64 << 6);
@@ -489,6 +495,12 @@ void R_RenderFireSky(void) // 80025F68
     D_memcpy(VTX1, SkyFireVertex, sizeof(Vtx)*4);
     if (mp_viewproj == 2)
         VTX1[0].v.ob[1] = VTX1[1].v.ob[1] = 180; /* [MP] tall view: its frustum reaches 1.5x higher */
+    if (r_viewxscale != FRACUNIT)
+    {
+        int k;   /* [3DS] widescreen: the 5:3 frustum reaches 1.25x wider (the quad ended at x/z = 1) */
+        for (k = 0; k < 4; k++)
+            VTX1[k].v.ob[0] = VTX1[k].v.ob[0] * 5 / 4;
+    }
 
     ang = (viewangle >> 22);
     t = ((-ang & 255) << 5);

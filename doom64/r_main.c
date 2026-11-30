@@ -47,7 +47,11 @@ int			validcount;		/* increment every time a check is made */ // 800A6900
 /* */
 boolean     rendersky; // 800A68A8
 
+#ifdef WIDEVIEW
+byte        solidcols[400];                     /* [3DS] one per screen column: 400 in widescreen */
+#else
 byte        solidcols[320];                     // 800A6348
+#endif
 subsector_t *solidsubsectors[MAXSUBSECTORS];	// 800A6488  /* List of valid ranges to scan through */
 subsector_t **endsubsector;				        // 800A6888    /* Pointer to the first free entry */
 int numdrawsubsectors;                          // 800A68AC
@@ -277,6 +281,8 @@ void R_InterpEnd(void)
 
 Mtx R_ProjectionMatrixWide; // [MP] 2-player 320x120 views: same horizontal FOV, half the vertical
 Mtx R_ProjectionMatrixTall; // [MP] 2-player 160x240 views (vertical split): ~74 deg horizontal, 2:3
+Mtx R_ProjectionMatrixWS;   // [3DS] widescreen single view, 5:3: ~102 deg horizontal, same vertical FOV
+fixed_t r_viewxscale = FRACUNIT; // [3DS] view-space x scale for the BSP tests (0.8 in widescreen)
 
 void R_Init(void) // 800233E0
 {
@@ -284,6 +290,7 @@ void R_Init(void) // 800233E0
     guFrustum(&R_ProjectionMatrix, -8.0f, 8.0f, -6.0f, 6.0f, 8.0f, 3808.0f, 1.0f);
     guFrustum(&R_ProjectionMatrixWide, -8.0f, 8.0f, -3.0f, 3.0f, 8.0f, 3808.0f, 1.0f);
     guFrustum(&R_ProjectionMatrixTall, -6.0f, 6.0f, -9.0f, 9.0f, 8.0f, 3808.0f, 1.0f);
+    guFrustum(&R_ProjectionMatrixWS, -10.0f, 10.0f, -6.0f, 6.0f, 8.0f, 3808.0f, 1.0f);
 
     /*PRINTF_D2(WHITE, 0, 10, "R_ProjectionMatrix[0][0] %x", R_ProjectionMatrix.m[0][0]);
     PRINTF_D2(WHITE, 0, 11, "R_ProjectionMatrix[0][1] %x", R_ProjectionMatrix.m[0][1]);
@@ -324,6 +331,10 @@ void R_RenderPlayerView(void) // 80023448
 	   camera is shared by every view */
 	viewplayer = mp_viewplayer ? mp_viewplayer : &players[0];
 
+#ifdef WIDEVIEW
+	R_WIDEMARK(r_viewxscale != FRACUNIT);   /* [3DS] the 3D view (sky, world) fills the widescreen */
+#endif
+
 	cam = cameratarget;
 	if ((cam == NULL) || (cam->player != NULL))
 		cam = viewplayer->mo;
@@ -358,6 +369,7 @@ void R_RenderPlayerView(void) // 80023448
 	// Phase 2
 	if (rendersky)
     {
+        R_STEREOMARK(RS_SKY);
         R_RenderSKY();
         gDPPipeSync(GFX1++);
     }
@@ -445,10 +457,16 @@ void R_RenderPlayerView(void) // 80023448
     MTX1++;
 
     // Phase 3
+    R_STEREOMARK(RS_WORLD);
     R_RenderAll();
+    R_STEREOMARK(RS_WEAPON);
 
+#ifdef WIDEVIEW
+    R_WIDEMARK(0);                          /* [3DS] the weapon and HUD stay 4:3 */
+#endif
     if (cam == viewplayer->mo)
         R_RenderPSprites();
+    R_STEREOMARK(RS_SCREEN);
 }
 
 /*============================================================================= */

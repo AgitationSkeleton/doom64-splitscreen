@@ -343,7 +343,11 @@ extern	int			validcount; //800779F4
 /* R_data.c */
 /* */
 extern boolean rendersky;                           // 800A68A8
+#ifdef WIDEVIEW
+extern byte solidcols[400];
+#else
 extern byte solidcols[320];				            // 800A6348
+#endif
 
 #define	MAXSUBSECTORS	256		/* Maximum number of subsectors to scan */
 extern subsector_t *solidsubsectors[MAXSUBSECTORS];	// 800A6488 /* List of valid ranges to scan through */

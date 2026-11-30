@@ -373,7 +373,9 @@ void F_DrawerIntermission(void) // 80002F14
     gDPSetFillColor(GFX1++, GPACK_RGBA5551(0,0,0,0) << 16 | GPACK_RGBA5551(0,0,0,0)) ;
     gDPFillRectangle(GFX1++, 0, 0, SCREEN_WD-1, SCREEN_HT-1);
 
+    R_STEREOMARK(RS_BACKDROP);
     M_DrawBackground(63, 25, 128, "EVIL");
+    R_STEREOMARK(RS_SCREEN);
 
     ypos = textypos;
     for(i = 0; i < textline; i++)
@@ -387,7 +389,8 @@ void F_DrawerIntermission(void) // 80002F14
     if (MenuCall)
     {
         M_DrawOverlay(0, 0, 320, 240, 96);
-        MenuCall();
+        if (M_MENUONTOP)
+            MenuCall();
     }
 
     I_DrawFrame();
@@ -755,12 +758,16 @@ void F_Drawer(void) // 800039DC
     {
         case F_STAGE_FADEIN_BACKGROUD:
         case F_STAGE_FADEOUT_BACKGROUD:
+            R_STEREOMARK(RS_BACKDROP);
             M_DrawBackground(0, 0, fadeinout, "FINAL");
+            R_STEREOMARK(RS_SCREEN);
             break;
 
         case F_STAGE_DRAWTEXT:
         case F_STAGE_SCROLLTEXT:
+            R_STEREOMARK(RS_BACKDROP);
             M_DrawBackground(0, 0, fadeinout, "FINAL");
+            R_STEREOMARK(RS_SCREEN);
 
             ypos = textypos;
             for(i = 0; i < textline; i++)
@@ -773,7 +780,9 @@ void F_Drawer(void) // 800039DC
             break;
 
         case F_STAGE_CAST:
+            R_STEREOMARK(RS_BACKDROP);
             M_DrawBackground(63, 25, fadeinout, "EVIL");
+            R_STEREOMARK(RS_SCREEN);
 
             type = castorder[castnum].type;
 
@@ -797,7 +806,8 @@ void F_Drawer(void) // 800039DC
 	if (MenuCall)
     {
         M_DrawOverlay(0, 0, 320, 240, 96);
-        MenuCall();
+        if (M_MENUONTOP)
+            MenuCall();
     }
 
     I_DrawFrame();

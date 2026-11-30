@@ -3,6 +3,8 @@
 #include "doomdef.h"
 #include "p_local.h"
 
+boolean am_maponly;     /* [3DS] AM_Drawer for the touch screen: no messages or artifact icons (they are on the top screen) */
+
 #define COLOR_RED     0xA40000FF
 #define COLOR_GREEN   0x00C000FF
 #define COLOR_BROWN   0x8A5C30ff
@@ -387,19 +389,20 @@ void AM_Drawer (void) // 800009AC
 		}
 	}
 
-    /* [MP] co-op: teammates' arrows in their player colours (not in deathmatch) */
-    if (MP_COOP())
+    /* [MP] allies' arrows in their colours: everyone in co-op, team-mates in team deathmatch and CTF (the
+       colours their names use: the player's own in co-op, the team's otherwise); never opponents */
+    if (MP_COOP() || MP_TEAMS())
     {
-        static const int teamcolors[MAXPLAYERS] = { 0x00E000FF, 0xE00000FF, 0x00D0D0FF, 0x3050FFFF };
-
         for (i = 0; i < MAXPLAYERS; i++)
         {
             mo = players[i].mo;
             if (!playeringame[i] || &players[i] == p || mo == NULL || mo == &emptymobj || mo->health <= 0)
                 continue;
+            if (!MP_Teammates(i, (int)(p - players)))
+                continue;
 
             I_CheckGFX();
-            AM_DrawThings(mo->x, mo->y, mo->angle, teamcolors[i]);
+            AM_DrawThings(mo->x, mo->y, mo->angle, MP_PlayerColor(i) | 0xff);
 
             if (p->automapflags & AF_LINES)
             {
@@ -415,7 +418,17 @@ void AM_Drawer (void) // 800009AC
     }
 
 	/* SHOW PLAYERS */
-    AM_DrawThings(p->mo->x, p->mo->y, p->mo->angle, am_plycolor << 16 | 0xff);
+    if (MP_ACTIVE())
+    {   /* [MP] the view's own arrow in its player's colour (team colour in team modes), pulsing like the green one;
+           the single-player campaign keeps the green */
+        int c = MP_PlayerColor((int)(p - players));
+        int r = ((c >> 24) & 0xff) * am_plycolor / 255;
+        int g = ((c >> 16) & 0xff) * am_plycolor / 255;
+        int b = ((c >> 8) & 0xff) * am_plycolor / 255;
+        AM_DrawThings(p->mo->x, p->mo->y, p->mo->angle, (r << 24) | (g << 16) | (b << 8) | 0xff);
+    }
+    else
+        AM_DrawThings(p->mo->x, p->mo->y, p->mo->angle, am_plycolor << 16 | 0xff);
 
     if (p->automapflags & AF_LINES)
     {
@@ -431,8 +444,8 @@ void AM_Drawer (void) // 800009AC
         gSP1Triangle(GFX1++, 0, 1, 2, 0 /*flag*/);
     }
 
-    if (MP_NumViews() > 1)
-        return; // [MP] splitscreen: HUD is drawn by MP_DrawHud
+    if (MP_NumViews() > 1 || am_maponly)
+        return; // [MP] splitscreen: HUD is drawn by MP_DrawHud; [3DS] the touch-screen map: the map only
 
     if (enable_messages)
     {

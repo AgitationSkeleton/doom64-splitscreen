@@ -166,6 +166,9 @@ void P_CheckCheats (void) // 8002187C
         {
             menuplayer = p;
             gamepaused = true;
+#ifdef SAVEGAMES
+            saveg_pausegametic = gametic; /* [3DS] the menus restart gametic: resume (or save) from this tic */
+#endif
 
             S_PauseSound();
 
@@ -186,6 +189,14 @@ void P_CheckCheats (void) // 8002187C
                 itemlines = 3;
             else
                 itemlines = 4;  // Enable cheat menu
+#ifdef SAVEGAMES
+            if (P_SaveLoadAllowed())
+            {
+                /* [3DS] single player: Save Game and Load Game too */
+                MenuItem = Menu_GameSave;
+                itemlines += 2;
+            }
+#endif
 
             MenuIdx = 0;
             text_alpha = 255;
@@ -219,6 +230,11 @@ void P_CheckCheats (void) // 8002187C
         S_ResumeSound();
         ticon = lastticon;
         ticsinframe = lastticon >> 2;
+#ifdef SAVEGAMES
+        /* [3DS] the world goes on from the tic after the pause, as after loading a game saved in the menu */
+        gametic = saveg_pausegametic + 1;
+        gamevbls = gametic - 1;
+#endif
     }
 }
 
@@ -251,6 +267,19 @@ int P_Ticker (void)//80021A00
 	//
 	P_CheckCheats();
 
+#ifdef SAVEGAMES
+	if (saveg_loadrequest)
+	{
+		/* [3DS] leave the level; G_RunGame starts the saved one */
+		saveg_loadrequest = 0;
+		if (G_LoadPending())
+		{
+			gameaction = ga_warped;
+			return ga_warped;
+		}
+	}
+#endif
+
 	int p;
 
 	if ((!gamepaused) && (gamevbls < gametic))
@@ -263,6 +292,9 @@ int P_Ticker (void)//80021A00
 		P_RunMacros();
 
 		ST_Ticker(); // update status bar
+#ifdef SAVEGAMES
+		saveg_leveltics++; // [3DS] the level time shown in the save slots
+#endif
 
 		if (MP_ACTIVE())
             MP_Ticker(); // [MP] item respawns, frag/time limits
@@ -321,7 +353,18 @@ void P_Drawer (void) // 80021AC8
 	gMoveWd(GFX1++, G_MW_PERSPNORM, G_MWO_MATRIX_XX_XY_I, 68);
 
 	// create a projection matrix
+#ifdef WIDEVIEW
+    {
+        /* [3DS] widescreen: the single full-screen view 5:3 (splitscreen views set their own in MP_SetViewport) */
+        extern Mtx R_ProjectionMatrixWS;
+        boolean ws = (MP_NumViews() <= 1) && I_WideView();
+        r_viewxscale = ws ? 0xCCCD : FRACUNIT;
+        gSPMatrix(GFX1++, OS_K0_TO_PHYSICAL(ws ? &R_ProjectionMatrixWS : &R_ProjectionMatrix),
+                  G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+    }
+#else
     gSPMatrix(GFX1++, OS_K0_TO_PHYSICAL(&R_ProjectionMatrix), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+#endif
 
     // create a model matrix
     gSPMatrix(GFX1++, OS_K0_TO_PHYSICAL(&R_ModelMatrix), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
@@ -413,7 +456,12 @@ void P_Drawer (void) // 80021AC8
     if (MenuCall)
     {
         M_DrawOverlay(0, 0, 320, 240, 96);
-        MenuCall();
+        if (M_MENUONTOP)
+            MenuCall();
+#ifdef MENU_TOUCH
+        else if (MP_ACTIVE() && !mp_attract)
+            M_MPScoreboard();       /* [3DS] the menu is on the touch screen: the scores on the top screen */
+#endif
     }
 
 #ifdef R_INTERP
@@ -444,6 +492,12 @@ void P_Start (void) // 80021C50
 	AM_Start();
 	M_ClearRandom();
 
+#ifdef SAVEGAMES
+	saveg_leveltics = 0;
+	/* [3DS] a saved game: its state replaces the fresh level's (no fade in, no autoactivated specials) */
+	if (!(G_LoadPending() && P_LoadGameState()))
+	{
+#endif
 	/* do a nice little fade in effect */
 	fb = Z_Malloc(sizeof(*fb), PU_LEVSPEC, 0);
 	P_AddThinker(&fb->thinker);
@@ -454,6 +508,9 @@ void P_Start (void) // 80021C50
 	P_ActivateLineByTag(999, players[0].mo);
 
 	start_time = ticon;
+#ifdef SAVEGAMES
+	}
+#endif
 
     MusicID = MP_MapMusic(gamemap)-92;
     S_StartMusic(MP_MapMusic(gamemap)); // [MP] music from the map table (MPINFO)

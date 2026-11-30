@@ -30,7 +30,7 @@ enum
 enum
 {
     DF_ITEMRESPAWN, DF_RESPAWNTIME, DF_POWERUPS, DF_WEAPONSTAY, DF_MONSTERS,
-    DF_MUTATOR, DF_COLLISION, DF_PARALLEL,          /* both modes */
+    DF_MUTATOR, DF_COLLISION, DF_PARALLEL, DF_SPAWNPROTECT, /* both modes */
     DF_FRIENDLYFIRE, DF_KEEPKEYS,                   /* co-op only (hidden in deathmatch) */
     DF_DMEXIT, DF_SUICIDES, DF_SPAWNFARTHEST, DF_UNMAKER, /* deathmatch only (hidden in co-op) */
     DF_DMWEAPONS, DF_DMPOWERUPS, DF_DMTRIGGERFIX,   /* deathmatch, group "Doom 64 maps" */
@@ -53,7 +53,7 @@ static char *mi_labels[MI_NUM] =
 static char *df_labels[DF_NUM] =
 {
     "Item Respawn", "Item Respawn Time", "Powerups Respawn", "Weapons Stay", "Monsters",
-    "Mutator", "Player Collision", "Parallel Scripts",
+    "Mutator", "Player Collision", "Parallel Scripts", "Spawn Protection",
     "Friendly Fire", "Coop Keep Keys",
     "Allow DM Exit", "Suicides Subtract Frags", "Spawn Farthest", "Unmaker Upgrades",
     "DM Weapons", "DM Powerups", "DM Trigger Fixes", "Return"
@@ -164,8 +164,29 @@ static boolean M_FlagHidden(int item)
     return false;
 }
 
+/* [3DS] networked ports (MENU_NETLOBBY): one player per console, each with their own screen and controls. Players is
+   the number of consoles in the session (1 = you against bots), there is no split, and Player Setup only has the
+   teams (shown in team modes as "Teams"). Hidden rows take no space. */
+static boolean M_RowHidden(int page, int item)
+{
+#ifdef MENU_NETLOBBY
+    if (page == 0)
+        return item == MI_SPLIT || item == MI_PLAYERS ||    /* the players are the consoles in the session */
+               (item == MI_SETUP && !(mpsettings.mode == gt_deathmatch && mpsettings.teamplay));
+    if (page == 2)
+        return (item >= PS_P1 && item <= PS_P4) || item == PS_FPS;
+#endif
+    return false;
+}
+
 static boolean M_ItemDisabled(int page, int item)
 {
+    if (M_RowHidden(page, item))
+        return true;
+#ifdef MENU_NETLOBBY
+    if (page == 0 && item == MI_PLAYERS)
+        return true;                    /* set by the session */
+#endif
     if (page == 0)
     {
         if (item == MI_BOTSKILL) return mpsettings.bots == 0;
@@ -254,6 +275,9 @@ static void M_ChangeValue(int dir, boolean activate)
             break;
         }
         case MI_PLAYERS:
+#ifdef MENU_NETLOBBY
+            return;
+#endif
             mpsettings.numplayers = M_Wrap(mpsettings.numplayers + dir, 1, 4); /* 1 = skirmish vs bots */
             if (mpsettings.bots > MAXPLAYERS - mpsettings.numplayers)
                 mpsettings.bots = MAXPLAYERS - mpsettings.numplayers;
@@ -289,7 +313,13 @@ static void M_ChangeValue(int dir, boolean activate)
             if (activate) { mm_page = 1; mm_cursor[1] = 0; S_StartSound(NULL, sfx_pistol); }
             return;
         case MI_SETUP:
-            if (activate) { mm_page = 2; mm_cursor[2] = 0; S_StartSound(NULL, sfx_pistol); }
+            if (activate)
+            {
+                mm_page = 2;
+                mm_cursor[2] = 0;
+                while (M_RowHidden(2, mm_cursor[2])) mm_cursor[2]++;
+                S_StartSound(NULL, sfx_pistol);
+            }
             return;
         case MI_START:
             if (activate)
@@ -327,6 +357,7 @@ static void M_ChangeValue(int dir, boolean activate)
         case DF_MUTATOR:      mpsettings.mutator = M_Wrap(mpsettings.mutator + dir, 0, NUMMUTATORS - 1); break;
         case DF_COLLISION:    mpsettings.playercollision = M_Wrap(mpsettings.playercollision + dir, MPRULE_OFF, MPRULE_BOTH); break;
         case DF_PARALLEL:     mpsettings.parallelmacros ^= 1; break;
+        case DF_SPAWNPROTECT: mpsettings.spawnprotect = M_Wrap(mpsettings.spawnprotect + dir, 0, 10); break;
         case DF_SPAWNFARTHEST: mpsettings.spawnfarthest ^= 1; break;
         case DF_UNMAKER:      mpsettings.unmakerlevel = M_Wrap(mpsettings.unmakerlevel + dir, 0, 3); break;
         case DF_RETURN:
@@ -370,6 +401,35 @@ static int M_MultiTicker(void)
 
     if (mm_result != ga_nothing)
         return mm_result;
+
+#ifdef MENU_TOUCH
+    {
+        /* [3DS] a touched row: select it; values step back (left third) or forward, the rest activate */
+        int tidx, tact = M_TouchAction(&tidx);
+        if (tact)
+        {
+            if (tact == TA_BACK)
+            {
+                S_StartSound(NULL, sfx_pistol);
+                if (mm_page != 0) { mm_page = 0; return ga_nothing; }
+                return ga_exit;
+            }
+            if (tact > 0 && tidx < n && !M_ItemDisabled(mm_page, tidx))
+            {
+                if (mm_cursor[mm_page] != tidx && tact == TA_SELECT)
+                    S_StartSound(NULL, sfx_switch1);
+                mm_cursor[mm_page] = tidx;
+                if (tact == TA_ACTIVATE)
+                    M_ChangeValue(1, true);
+                else if (tact == TA_LEFT)
+                    M_ChangeValue(-1, false);
+                else if (tact == TA_RIGHT)
+                    M_ChangeValue(1, false);
+            }
+            return mm_result;
+        }
+    }
+#endif
 
     /* back */
 #ifdef XPAD
@@ -454,14 +514,20 @@ static void M_MultiDrawer(void)
 {
     char buf[MI_NUM][40];
     char *value;
-    int i, y, row;
+    int i, y, row, rows, rowh = 10;
 
     if (mm_page == 0)
     {
+#ifdef MENU_NETLOBBY
+        ST_DrawString(-1, 20, I_NetSession() ? "Multiplayer" : "Bot Match", text_alpha | 0xc0000000);
+#else
         ST_DrawString(-1, 20, "Multiplayer", text_alpha | 0xc0000000);
+#endif
 
-        for (i = 0; i < MI_NUM; i++)
+        for (i = 0, row = 0; i < MI_NUM; i++)
         {
+            if (M_RowHidden(0, i))
+                continue;
             value = buf[i];
             buf[i][0] = 0;
             switch (i)
@@ -469,7 +535,13 @@ static void M_MultiDrawer(void)
             case MI_MODE:      value = (mpsettings.mode == gt_coop) ? "Cooperative" :
                                        !mpsettings.teamplay ? "Deathmatch" :
                                        mpsettings.ctf ? "Capture the Flag" : "Team Deathmatch"; break;
+#ifdef MENU_NETLOBBY
+            case MI_PLAYERS:   if (mpsettings.numplayers > 1) sprintf(buf[i], "%d consoles", mpsettings.numplayers);
+                               else value = "1 (you vs bots)";
+                               break;
+#else
             case MI_PLAYERS:   sprintf(buf[i], "%d", mpsettings.numplayers); break;
+#endif
             case MI_SPLIT:     value = mpsettings.split2 ? "Vertical" : "Horizontal"; break;
             case MI_DMFLAGS:   value = ">"; break;
             case MI_SKILL:     value = skillnames[mpsettings.skill]; break;
@@ -488,15 +560,26 @@ static void M_MultiDrawer(void)
             case MI_SETUP:     value = ">"; break;
             case MI_START:     value = NULL; break;
             }
-            y = 40 + i * 13 + ((i == MI_START) ? 6 : 0);
+            y = 40 + row * 13 + ((i == MI_START) ? 6 : 0);
+            row++;
+            M_TOUCHRECT(i, 0, y - 2, SCREEN_WD, y + 11, value && i != MI_DMFLAGS && i != MI_SETUP ? TK_CYCLE : TK_BUTTON);
             M_DrawRow(y, (i == MI_FRAGLIMIT && mpsettings.mode == gt_deathmatch && mpsettings.teamplay &&
-                          mpsettings.ctf) ? "Capture Limit" : mi_labels[i], value, M_ItemDisabled(0, i), mm_cursor[0] == i);
+                          mpsettings.ctf) ? "Capture Limit" :
+#ifdef MENU_NETLOBBY
+                          (i == MI_SETUP) ? "Teams" :
+#endif
+                          mi_labels[i], value, M_ItemDisabled(0, i) && !(i == MI_PLAYERS), mm_cursor[0] == i);
         }
     }
     else if (mm_page == 1)
     {
         ST_DrawString(-1, 16, "DM Flags", text_alpha | 0xc0000000);
 
+        /* rows: 10 px in deathmatch, 9 when the page is that long (team modes: 18 rows), so the last row still
+           ends by 212 (CRT overscan) */
+        for (i = 0, rows = 0; i < DF_NUM; i++)
+            rows += !M_FlagHidden(i);
+        rowh = (rows > 17) ? 9 : 10;
         for (i = 0, row = 0; i < DF_NUM; i++)
         {
             if (M_FlagHidden(i))
@@ -518,6 +601,9 @@ static void M_MultiDrawer(void)
             case DF_MUTATOR:      value = mu_names[(mpsettings.mutator >= 0 && mpsettings.mutator < NUMMUTATORS) ? mpsettings.mutator : 0]; break;
             case DF_COLLISION:    value = rulenames[mpsettings.playercollision & 3]; break;
             case DF_PARALLEL:     value = M_OnOff(mpsettings.parallelmacros); break;
+            case DF_SPAWNPROTECT: if (mpsettings.spawnprotect) sprintf(buf[0], "%d s", mpsettings.spawnprotect);
+                                  else sprintf(buf[0], "Off");
+                                  value = buf[0]; break;
             case DF_SPAWNFARTHEST: value = M_OnOff(mpsettings.spawnfarthest); break;
             case DF_UNMAKER:      if (mpsettings.unmakerlevel) sprintf(buf[0], "%d", mpsettings.unmakerlevel);
                                   else sprintf(buf[0], "None");
@@ -527,25 +613,35 @@ static void M_MultiDrawer(void)
             /* 15 px rows (10 in deathmatch, which has more); the Doom 64 map flags (deathmatch) under their own
                heading */
             if (mpsettings.mode == gt_deathmatch)
-                y = 34 + row * 10 + ((i >= DF_DMWEAPONS) ? 10 : 0);   /* 17 rows (team modes) end by 212: CRT overscan */
+                y = 34 + row * rowh + ((i >= DF_DMWEAPONS) ? 10 : 0);
             else
-                y = 48 + row * 15;
+                y = 48 + row * ((rows > 11) ? 13 : 15);   /* co-op: 12 rows end by 212 too */
             row++;
             if (i == DF_DMWEAPONS)
                 ST_Message(40, y - 10, "Doom 64 maps", text_alpha | 0xc0000000);
+            M_TOUCHRECT(i, 0, y - 1, SCREEN_WD, y + (mpsettings.mode == gt_deathmatch ? rowh - 1 : 13), value ? TK_CYCLE : TK_BUTTON);
             M_DrawRow(y, df_labels[i], value, M_ItemDisabled(1, i), mm_cursor[1] == i);
         }
     }
     else
     {
+#ifdef MENU_NETLOBBY
+        ST_DrawString(-1, 20, "Teams", text_alpha | 0xc0000000);
+#else
         ST_DrawString(-1, 20, "Player Setup", text_alpha | 0xc0000000);
+#endif
 
-        for (i = 0; i < PS_NUM; i++)
+        for (i = 0, row = 0; i < PS_NUM; i++)
         {
             char label[16];
             /* 15 px rows, a gap before the team rows and before Show FPS */
-            int y = 46 + i * 15 + ((i >= PS_T1) ? 5 : 0) + ((i >= PS_FPS) ? 5 : 0);
+            int y = 46 + row * 15 + ((i >= PS_T1) ? 5 : 0) + ((i >= PS_FPS) ? 5 : 0);
 
+            if (M_RowHidden(2, i))
+                continue;
+            row++;
+
+            M_TOUCHRECT(i, 0, y - 2, SCREEN_WD, y + 12, i == PS_RETURN ? TK_BUTTON : TK_CYCLE);
             if (i == PS_RETURN)
             {
                 M_DrawRow(y, "Return", NULL, false, mm_cursor[2] == i);
@@ -594,6 +690,14 @@ int M_MultiplayerMenu(void)
     mm_result = ga_nothing;
     mm_warntics = 0;
     M_FixEpisodeAndMap();
+#ifdef MENU_NETLOBBY
+    /* one player per console: the session decides how many */
+    mpsettings.numplayers = I_NetSession() ? I_NetConsoles() : 1;
+    if (mpsettings.bots > MAXPLAYERS - mpsettings.numplayers)
+        mpsettings.bots = MAXPLAYERS - mpsettings.numplayers;
+    if (M_RowHidden(2, mm_cursor[2]))
+        mm_cursor[2] = PS_T1;
+#endif
 
     M_SaveMenuData();
 
@@ -680,6 +784,15 @@ boolean MP_Teammates(int a, int b)
 char *MP_PlayerName(int p)
 {
     static char names[MAXPLAYERS][12];
+#ifdef MENU_NETLOBBY
+    /* [3DS] a human player's console profile name (the platform knows each console's in a wireless session) */
+    if (p >= 0 && p < MAXPLAYERS && !playerisbot[p])
+    {
+        const char *n = I_PlayerName(p);
+        if (n && n[0])
+            return (char *)n;
+    }
+#endif
 
     if (!MP_TEAMS())
         return mp_colornames[p];
@@ -866,6 +979,13 @@ int M_MPPauseTicker(void)
             break;
         }
         pm_confirm = -1;
+#ifdef MENU_NETLOBBY
+        /* [3DS] Quit in a wireless session ends it: the quit runs on the same tic on every console (it is game
+           state in the lockstep), so they all go back to local play together, as when the host leaves. Going to
+           the title with the session still open left its menus waiting on the session's input. */
+        if (pm_cursor == PM_QUIT && I_NetSession())
+            I_NetLeave();   /* restarts the game; does not return */
+#endif
         return M_MPPauseClose((pm_cursor == PM_RESTART) ? ga_restart : ga_exitdemo);
     }
     return ga_nothing;
@@ -989,6 +1109,22 @@ static int M_MPDrawTeamScores(int x, int y, boolean wide)
     return 40;
 }
 
+/* co-op wide scores: how far a long (console profile) name pushes the K/I/S columns right. Names are 8 px a
+   letter; the colour names (5 letters at most) fit as the columns stand. */
+static int M_MPNameShift(void)
+{
+    int p, len, sh = 0;
+    for (p = 0; p < MAXPLAYERS; p++)
+    {
+        if (!playeringame[p])
+            continue;
+        for (len = 0; MP_PlayerName(p)[len]; len++) ;
+        if (len * 8 - 36 > sh)
+            sh = len * 8 - 36;
+    }
+    return sh;
+}
+
 /* the scores, top-left of a view; returns the column width. Deathmatch: frags. Co-op: kills (and items and
    secrets when the view is wide enough). Names in each player's colour. */
 static int M_MPDrawScores(int x, int y, boolean wide)
@@ -1006,20 +1142,22 @@ static int M_MPDrawScores(int x, int y, boolean wide)
 
     if (wide)
     {
-        /* one line per player: name, BOT, then the numbers */
+        /* one line per player: name, BOT, then the numbers. Co-op: the K/I/S columns move right for a long
+           (console profile) name; deathmatch has room for one up to the frag column. */
+        int sh = dm ? 0 : M_MPNameShift();
         if (dm)
             M_MessageRight(x + 112, y, "Frags", grey);
         else
         {
-            M_MessageRight(x + 64, y, "K", grey);
-            M_MessageRight(x + 88, y, "I", grey);
-            M_MessageRight(x + 112, y, "S", grey);
+            M_MessageRight(x + sh + 64, y, "K", grey);
+            M_MessageRight(x + sh + 88, y, "I", grey);
+            M_MessageRight(x + sh + 112, y, "S", grey);
         }
         yy = y + 12;
         for (i = 0; i < n; i++, yy += 10)
         {
             p = order[i];
-            ST_Message(x, yy, mp_colornames[p], text_alpha | mp_textcolors[p]);
+            ST_Message(x, yy, MP_PlayerName(p), text_alpha | mp_textcolors[p]);
             if (playerisbot[p] && dm)
                 ST_Message(x + 44, yy, "BOT", grey);
             if (dm)
@@ -1030,14 +1168,14 @@ static int M_MPDrawScores(int x, int y, boolean wide)
             else
             {
                 sprintf(buf, "%d", players[p].killcount);
-                M_MessageRight(x + 64, yy, buf, white);
+                M_MessageRight(x + sh + 64, yy, buf, white);
                 sprintf(buf, "%d", players[p].itemcount);
-                M_MessageRight(x + 88, yy, buf, white);
+                M_MessageRight(x + sh + 88, yy, buf, white);
                 sprintf(buf, "%d", players[p].secretcount);
-                M_MessageRight(x + 112, yy, buf, white);
+                M_MessageRight(x + sh + 112, yy, buf, white);
             }
         }
-        return 112;
+        return 112 + sh;
     }
 
     /* narrow view: the name, and the number under it */
@@ -1046,7 +1184,7 @@ static int M_MPDrawScores(int x, int y, boolean wide)
     for (i = 0; i < n; i++, yy += 19)
     {
         p = order[i];
-        ST_Message(x, yy, mp_colornames[p], text_alpha | mp_textcolors[p]);
+        ST_Message(x, yy, MP_PlayerName(p), text_alpha | mp_textcolors[p]);
         sprintf(buf, "%d", dm ? players[p].frags : players[p].killcount);
         ST_Message(x + 8, yy + 9, buf, white);
     }
@@ -1070,6 +1208,28 @@ static void M_MPPauseView(int view, int x, int y, int w, int h)
     right = x + w - mr;
     bottom = y + h - mb;
     wide = (w >= 240);
+
+    /* one view (a player with bots): the status bar's message line (y 20, pickups and the killfeed, wrapped to
+       the screen) stays up while paused, so the scores and the menu start below it: room for two lines, more
+       when the message is longer. Split views hide their messages while paused. */
+    if (MP_NumViews() == 1)
+    {
+        int lines = 2;
+        player_t *pl = MP_LocalPlayer();
+        if (enable_messages && pl->message && pl->messagetic > 0)
+        {
+            char wrapped[160];
+            int n = 1;
+            MP_WrapText(wrapped, sizeof(wrapped), pl->message, (SCREEN_WD - 40) / 8);
+            for (i = 0; wrapped[i]; i++)
+                if (wrapped[i] == '\n')
+                    n++;
+            if (n > lines)
+                lines = n;
+        }
+        if (top < 20 + lines * 9 + 6)
+            top = 20 + lines * 9 + 6;
+    }
 
     colw = M_MPDrawScores(left, top, wide);
     mx = left + colw + 12;      /* the menu cursor goes in the gap */
@@ -1154,3 +1314,13 @@ void M_MPPauseDrawer(void)
         M_MPPauseView(v, x, y, w, h);
     }
 }
+
+#ifdef MENU_TOUCH
+/* [3DS] paused in multiplayer: the scores fill the top screen (the pause menu is on the touch screen) */
+void M_MPScoreboard(void)
+{
+    int w = 112 + ((MP_DM() || MP_TEAMS()) ? 0 : M_MPNameShift());   /* the wide score block's width */
+    ST_DrawString(-1, 20, "Paused", text_alpha | 0xc0000000);
+    M_MPDrawScores((SCREEN_WD - w) / 2, 50, true);
+}
+#endif

@@ -7,6 +7,36 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-29
+
+### Added
+
+- Kill messages (obituaries) in the message line, in ZDoom's wording ("%k unmade %o" for the Unmaker), with the
+  names in their player or team colour. They take priority over item pickup messages; Capture the Flag events take
+  priority over them.
+- Spawn Protection DM flag: off by default, up to 10 seconds of invulnerability after spawning; it ends when the
+  player fires.
+- Invulnerable players are drawn inverted in third person.
+- Co-op: keys are shared with every player when picked up, and the demon keys stay for the rest of the play session.
+- Capture the Flag on the LIMEWAR maps Dwayne Go and Too Far: the bases are swapped so each team starts at its own
+  colour; on Dwayne Go the berserk becomes a second Unmaker and the exit room's items are removed, and on Too Far the
+  exit room is emptied for symmetry.
+- LIMEWAR has coloured lighting where its own textures show a coloured light source (lava, nukage, coloured light
+  fixtures, fire and flesh walls). The map converter can add it to any Doom / Doom II map (`--auto-colors`, or
+  `"auto_colors"` in a set file).
+- Automap: in multiplayer your own arrow is in your player or team colour, and teammates' arrows show in their
+  colours in Team Deathmatch and Capture the Flag too (single player keeps green).
+
+### Changed
+
+- The pause screen with one view (one player and bots): the scores and the pause menu start below the message
+  line instead of over it.
+- Player names are used in every score list and Capture the Flag message.
+
+### Fixed
+
+- The menu font's capital J was drawn over part of the I.
+
 ## [1.0.2] - 2026-11-28
 
 ### Fixed
@@ -144,7 +174,8 @@ DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it
 - Deathmatch dropping most sounds; one pain grunt per player at a time.
 - Features > Warp to Level crashing on 16-character map names.
 
-[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/releases/tag/v1.0.0

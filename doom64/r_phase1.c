@@ -21,6 +21,30 @@ int checkcoord[12][4] =				// 8005B110
 };
 
 void	R_RenderBSPNode(int bspnum);
+#ifdef WIDEVIEW
+/* [3DS] The occlusion columns, matched to the pixels the GPU draws. The original rounds each end down to a whole
+   column: a wall narrower than a column that crosses no column edge is dropped (though it covers a pixel centre),
+   and a column only partly covered is marked solid, culling what shows through the rest of it. On the N64 the
+   RDP's coverage antialiasing softened those one-pixel holes; here they show as vertical seams of sky or void in
+   distant walls, flickering as the view moves (and 1.25 pixels wide in widescreen, where 320 columns covered 400
+   pixels). Now a column is one screen pixel (400 of them in widescreen) and an end rounds to the nearest pixel
+   centre, as the rasteriser decides coverage: seen = any free column the span may touch (widened by 1/8),
+   solid = only columns whose centre it surely covers (narrowed by 1/8; the gap absorbs the renderer's whole-unit
+   vertices). Rendering only: the game state is untouched. */
+#define R_NCOLS ((r_viewxscale != FRACUNIT) ? 400 : 320)
+#define R_COLEPS 0x2000
+
+static int R_Column(fixed_t x, fixed_t y, int bias)
+{
+    int half = R_NCOLS / 2;
+    fixed_t t = FixedDiv2(x, y);
+    if (t > 4 * FRACUNIT) t = 4 * FRACUNIT;      /* off-screen anyway; keeps the product inside 32 bits */
+    if (t < -4 * FRACUNIT) t = -4 * FRACUNIT;
+    t = ((t * half + 0x8000 + bias) >> 16) + half;
+    return t < 0 ? 0 : t > R_NCOLS ? R_NCOLS : t;
+}
+#endif
+
 boolean R_CheckBBox(fixed_t bspcoord[4]);
 void	R_Subsector(int num);
 void	R_AddLine(seg_t *line);
@@ -46,7 +70,11 @@ void R_BSP(void) // 80023F30
     visspritehead = vissprites;
 
 	endsubsector = solidsubsectors; /* Init the free memory pointer */
+#ifdef WIDEVIEW
+	D_memset(solidcols, 0, sizeof(solidcols));
+#else
 	D_memset(solidcols, 0, 320);
+#endif
 
     if (camviewpitch == 0)
     {
@@ -166,6 +194,11 @@ boolean R_CheckBBox(fixed_t bspcoord[4]) // 80024170
     vy1 = FixedMul(viewcos, x1 - viewx) + FixedMul(viewsin, y1 - viewy);
     vx2 = FixedMul(viewsin, x2 - viewx) - FixedMul(viewcos, y2 - viewy);
     vy2 = FixedMul(viewcos, x2 - viewx) + FixedMul(viewsin, y2 - viewy);
+    if (r_viewxscale != FRACUNIT) {
+        /* [3DS] widescreen: the 90-degree tests below on x * 0.8 are the 5:3 view's tests on x */
+        vx1 = FixedMul(vx1, r_viewxscale);
+        vx2 = FixedMul(vx2, r_viewxscale);
+    }
 
     if ((vx1 < -vy1) && (vx2 < -vy2))
         return false;
@@ -198,6 +231,10 @@ boolean R_CheckBBox(fixed_t bspcoord[4]) // 80024170
         vy2 = vx2;
     }
 
+#ifdef WIDEVIEW
+    Xstart = R_Column(vx1, vy1, -R_COLEPS);
+    Xend   = R_Column(vx2, vy2, R_COLEPS);
+#else
     Xstart = ((FixedDiv2(vx1, vy1) * 160) >> 16) + 160;
     Xend   = ((FixedDiv2(vx2, vy2) * 160) >> 16) + 160;
 
@@ -206,6 +243,7 @@ boolean R_CheckBBox(fixed_t bspcoord[4]) // 80024170
 
     if (Xend >= 320)
         Xend = 320;
+#endif
 
     solid_cols = &solidcols[Xstart];
     while (Xstart < Xend)
@@ -276,6 +314,7 @@ void R_AddLine(seg_t *line) // 80024604
 	{
         x1 = FixedMul(viewsin, (vrt->x - viewx)) - FixedMul(viewcos,(vrt->y - viewy));
         y1 = FixedMul(viewcos, (vrt->x - viewx)) + FixedMul(viewsin,(vrt->y - viewy));
+        if (r_viewxscale != FRACUNIT) x1 = FixedMul(x1, r_viewxscale);   /* [3DS] widescreen (cached in vx) */
 
         vrt->vx = x1;
         vrt->vy = y1;
@@ -293,6 +332,7 @@ void R_AddLine(seg_t *line) // 80024604
 	{
         x2 = FixedMul(viewsin, (vrt2->x - viewx)) - FixedMul(viewcos,(vrt2->y - viewy));
         y2 = FixedMul(viewcos, (vrt2->x - viewx)) + FixedMul(viewsin,(vrt2->y - viewy));
+        if (r_viewxscale != FRACUNIT) x2 = FixedMul(x2, r_viewxscale);   /* [3DS] widescreen (cached in vx) */
 
         vrt2->vx = x2;
         vrt2->vy = y2;
@@ -332,6 +372,10 @@ void R_AddLine(seg_t *line) // 80024604
         y2 = (8*FRACUNIT);
     }
 
+#ifdef WIDEVIEW
+    Xstart = R_Column(x1, y1, -R_COLEPS);
+    Xend   = R_Column(x2, y2, R_COLEPS);
+#else
     Xstart = ((FixedDiv2(x1, y1) * 160) >> 16) + 160;
     Xend   = ((FixedDiv2(x2, y2) * 160) >> 16) + 160;
 
@@ -340,6 +384,7 @@ void R_AddLine(seg_t *line) // 80024604
 
     if (Xend >= 320)
         Xend = 320;
+#endif
 
     if (Xstart != Xend)
     {
@@ -370,6 +415,10 @@ void R_AddLine(seg_t *line) // 80024604
                 backsector->floorheight   >= frontsector->ceilingheight ||
                 backsector->floorheight   == backsector->ceilingheight) // New line on Doom 64
             {
+#ifdef WIDEVIEW
+                Xstart = R_Column(x1, y1, R_COLEPS);
+                Xend   = R_Column(x2, y2, -R_COLEPS);
+#endif
                 solid_cols = &solidcols[Xstart];
                 while (Xstart < Xend)
                 {

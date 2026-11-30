@@ -532,6 +532,27 @@ int M_PasswordTicker(void) // 8000C774
     buttons = M_ButtonResponder(ticbuttons[menuplayer]);
     oldbuttons = oldticbuttons[menuplayer] & 0xffff0000;
 
+#ifdef MENU_TOUCH
+    {
+        /* [3DS] a touched character is entered at once (cells 0-31); 32 deletes the last one */
+        int tidx, tact = M_TouchAction(&tidx);
+        if (tact)
+        {
+            buttons = oldbuttons = 0;
+            if (tact == TA_BACK)
+                buttons = PAD_START;
+            else if (tact > 0 && tidx < 32)
+            {
+                PassCodePos = tidx;
+                buttons = PAD_A;
+            }
+            else if (tact > 0 && tidx == 32)
+                buttons = PAD_LEFT_C;
+            m_vframe1 = 0xf;
+        }
+    }
+#endif
+
     if (!(buttons & (ALL_TRIG|PAD_A|PAD_B|ALL_JPAD)))
     {
         m_vframe1 = 0;
@@ -714,6 +735,14 @@ void M_PasswordDrawer(void) // 8000CAF0
 
         ST_DrawSymbol(xpos, ypos, texid, text_alpha | 0xc0000000);
     }
+
+#ifdef MENU_TOUCH
+    /* [3DS] every cell of the grid (the blinking one too), and a delete key */
+    for (cnt = 0; cnt < 32; cnt++)
+        M_TOUCHRECT(cnt, (cnt & 7) * 20 + 80, (cnt >> 3) * 20 + 57, (cnt & 7) * 20 + 100, (cnt >> 3) * 20 + 77, TK_BUTTON);
+    ST_DrawString(250, 130, "DEL", text_alpha | 0xc0000000);
+    M_TOUCHRECT(32, 236, 120, 304, 152, TK_BUTTON);
+#endif
 
     cnt = PassCodePos;
 

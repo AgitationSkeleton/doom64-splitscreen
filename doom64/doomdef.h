@@ -797,8 +797,71 @@ typedef struct
 	int cursor_pos;
 } menudata_t;
 
+/* [3DS] network lobby from the main menu (MENU_NETLOBBY ports, m_lobby.c). The platform runs the transport; when a
+   session starts it restarts the game from boot on every console (as a session started before boot always did),
+   and I_NetFreshSession() then says so once, so the game goes straight to the Multiplayer menu. */
+#ifdef MENU_NETLOBBY
+#define LOBBY_MAX 8
+enum { LOBBY_OFF, LOBBY_HOSTING, LOBBY_SEARCHING, LOBBY_JOINING, LOBBY_JOINED, LOBBY_FAILED };
+typedef struct
+{
+    int  state;                     /* LOBBY_* */
+    int  count;                     /* hosts found (searching) or consoles in the session (hosting, joined) */
+    int  you;                       /* joined/hosting: this console's slot */
+    char name[LOBBY_MAX][16];
+    int  players[LOBBY_MAX];        /* searching: consoles in that host's game */
+    int  usable[LOBBY_MAX];         /* searching: 0 = different build or already started */
+    char message[48];               /* LOBBY_FAILED, or a note */
+} lobbyinfo_t;
+int  I_LobbyOpen(int host);         /* 0: no wireless (message in I_LobbyPoll) */
+void I_LobbyPoll(lobbyinfo_t *li);  /* also restarts the game when the session has started (guests) */
+void I_LobbyJoin(int index);
+void I_LobbyStart(void);            /* host: start the session (restarts the game, does not return) */
+void I_LobbyClose(void);
+int  I_NetFreshSession(void);       /* a session has just started (the game restarted for it) */
+void I_NetFreshDone(void);
+int  I_NetSession(void);            /* a session is running */
+int  I_NetConsoles(void);           /* consoles in it */
+int  M_LobbyMenu(int host);         /* m_lobby.c */
+void I_NetLeave(void);
+const char *I_PlayerName(int p);    /* a human player's console profile name, or NULL (scores, CTF messages) */              /* leave the session: restarts the game for local play */
+#endif
+
+/* [3DS] save / load single player games anywhere (SAVEGAMES ports, p_saveg.c and m_saveg.c, after Doom 64 EX). They
+   replace the Controller Pak there: no pak prompts; the platform keeps one file per slot in the console's save folder. */
+#ifdef SAVEGAMES
+#define SAVESLOTS 8
+typedef struct
+{
+    int  used;                      /* 1 = a save, 0 = empty, -1 = unreadable */
+    int  map, skill, tics, health;  /* tics: world tics run in the level */
+    char name[32];                  /* map name */
+} saveinfo_t;
+void *I_SaveGameRead(int slot, int *size);              /* the slot's file (I_SaveGameFree it) or NULL */
+void  I_SaveGameFree(void *data);
+int   I_SaveGameWrite(int slot, void *data, int size);  /* 1 = written */
+void *I_SaveGameAlloc(int size);                        /* scratch memory outside the zone */
+void  I_SaveGameRelease(void *data);
+void  I_SaveGameLoaded(void);                           /* a save has just been loaded (test harness) */
+extern int saveg_leveltics, saveg_pausegametic, saveg_loadrequest, saveg_lasterror;
+boolean P_SaveLoadAllowed(void);    /* single player in a level: the pause menu offers Save / Load */
+boolean P_CanSaveGame(void);        /* ... and the player is alive */
+int   P_SaveGame(int slot);
+void  P_ReadSaveInfo(int slot, saveinfo_t *info);
+int   G_LoadGame(int slot);         /* 1 = the save is good: G_RunGame / P_Start load it */
+void  G_CancelLoad(void);
+boolean G_LoadPending(void);
+int   G_LoadMap(void);
+int   G_LoadSkill(void);
+int   P_LoadGameState(void);        /* P_Start: 1 = the pending save replaced the level's state */
+int   M_SaveSlotsMenu(int save);    /* m_saveg.c: the slot screen; ga_exit = back */
+#endif
+
 extern menudata_t MenuData[8];      // 800A54F0
 extern menuitem_t Menu_Game[4];     // 8005AAA4
+#ifdef SAVEGAMES
+extern menuitem_t Menu_GameSave[6]; /* [3DS] Menu_Game with Save Game and Load Game */
+#endif
 extern int MenuAnimationTic;        // 800a5570
 extern int cursorpos;               // 800A5574
 extern int m_vframe1;               // 800A5578
@@ -1100,6 +1163,10 @@ void I_WIPE_FadeOutScreen(void); // 80006D34
 #define G_CC_D64COMB18 COMBINED, 0, PRIMITIVE, ENVIRONMENT, 0, 0, 0, COMBINED
 
 #define G_CC_D64COMB19 1, 0, TEXEL0, PRIMITIVE, 0, 0, 0, PRIMITIVE
+/* [MP] an invulnerable player seen by others: the sprite's colours inverted ((1 - texel) * shade), alpha as
+   COMB07/08 (r_phase3.c R_RenderThings) */
+#define G_CC_D64INV1 1, TEXEL0, SHADE, 0, TEXEL0, 0, PRIMITIVE, 0
+#define G_CC_D64INV2 0, 0, 0, COMBINED, 0, 0, 0, COMBINED
 
 /* DOOM 64 CUSTOM RENDER MODES */
 #define	RM_XLU_SURF_CLAMP(clk)					\
@@ -1263,7 +1330,7 @@ Swap Values
 (val << 5 < 0) 0x04000000 PAD_DOWN
 (val << 6 < 0) 0x02000000 PAD_LEFT
 (val << 7 < 0) 0x01000000 PAD_RIGHT
-(val << 8 < 0) 0x00800000 NO_USED
+(val << 8 < 0) 0x00800000 NO_USED ([3DS] PAD_TOUCH)
 (val << 9 < 0) 0x00400000 NO_USED
 (val << a < 0) 0x00200000 PAD_L_TRIG
 (val << b < 0) 0x00100000 PAD_R_TRIG
@@ -1294,6 +1361,82 @@ Swap Values
 #define ALL_CBUTTONS    (PAD_UP_C|PAD_DOWN_C|PAD_LEFT_C|PAD_RIGHT_C)
 #define ALL_BUTTONS     (PAD_L_TRIG|PAD_R_TRIG|PAD_UP_C|PAD_DOWN_C|PAD_LEFT_C|PAD_RIGHT_C|PAD_A|PAD_B|PAD_Z_TRIG)
 #define ALL_TRIG        (PAD_L_TRIG|PAD_R_TRIG|PAD_Z_TRIG)
+
+/* [3DS] touch-screen menus (MENU_TOUCH, ports with a touch screen). Menu drawers register the rows a finger can hit
+   (M_TOUCHRECT; nothing on N64); the platform turns a touch into a pad word with the otherwise unused PAD_TOUCH bit,
+   the row in the low byte and the action in the next byte, so it travels like any other input (also over the
+   network lockstep). Taps act on the tic the word appears; slides act on every tic while held. */
+#define PAD_TOUCH       0x00800000
+
+/* [ports] a direct weapon-group request (PAD_FIXEDLAYOUT ports' D-pad or Circle Pad groups), in the other unused bit:
+   the group is in PAD_A (2) and PAD_B (1), which are only previous/next weapon, so they are not presses on that tic.
+   It is a pad word like any other, so it travels in the network lockstep; P_PlayerThink acts on its rising edge. */
+#define PAD_WEAPONSEL   0x00400000
+#define PAD_WEAPONGROUP(b)  ((((b) & PAD_A) ? 2 : 0) | (((b) & PAD_B) ? 1 : 0))
+
+#define TA_ACTIVATE     1   /* tap: as A */
+#define TA_LEFT         2   /* tap: one step left/previous */
+#define TA_RIGHT        3   /* tap: one step right/next */
+#define TA_SLIDE_L      4   /* held: as holding left (sliders) */
+#define TA_SLIDE_R      5
+#define TA_BACK         6   /* the platform's Back button: as Start/B */
+#define TA_SELECT       7   /* tap: only move the cursor to the row */
+
+#define TK_BUTTON       0   /* row kinds, for the platform: tap activates */
+#define TK_CYCLE        1   /* tap on the left third: previous value, elsewhere: next */
+#define TK_SLIDER       2   /* hold on the left/right half */
+#define TK_SELECT       3   /* tap selects the row (then a button press) */
+#define TK_CYCLE3       4   /* left third previous, right third next, middle activates */
+
+/* [3DS] ports whose own control schemes produce N64 pad words for the Default 1 layout (PAD_FIXEDLAYOUT): the game's
+   layout stays Default 1 and Options > Control Pad becomes Controls, the platform's scheme */
+#ifdef PAD_FIXEDLAYOUT
+void M_FixedPadLayout(void);
+const char *I_PadSchemeName(void);
+void I_PadSchemeCycle(int dir);
+#endif
+
+/* [3DS] touch-screen ports draw the menus only on the touch screen (the platform calls MenuCall there): the TV/top
+   screen keeps the title logo, or the paused game */
+#if defined(MENU_TOUCH) && !defined(PLATFORM_HOST)
+#define M_MENUONTOP 0
+#else
+#define M_MENUONTOP 1
+#endif
+
+#ifdef MENU_TOUCH
+extern void I_TouchRect(int idx, int x0, int y0, int x1, int y1, int kind);
+#define M_TOUCHRECT(i, x0, y0, x1, y1, k) I_TouchRect((i), (x0), (y0), (x1), (y1), (k))
+extern int M_TouchAction(int *idx);
+extern boolean m_menuback;
+extern boolean am_maponly;
+
+/* [3DS] widescreen (WIDEVIEW ports): a single full-screen view drawn 5:3 (400x240) with a wider horizontal field of
+   view instead of 4:3 with bars. I_WideView() is the platform's setting; r_viewxscale narrows view-space x in the
+   BSP visibility tests so walls at the sides are generated (1.0 everywhere else). */
+#ifdef WIDEVIEW
+int I_WideView(void);
+void I_WideViewToggle(void);
+#endif
+/* a tagged no-op in the display list: the platform's interpreter draws the 3D view between WIDE1 and WIDE0 at 5:3 */
+#define R_WIDEMARK(on) { GFX1->words.w0 = (u32)G_NOOP << 24; GFX1->words.w1 = (on) ? 0x57494431 : 0x57494430; GFX1++; }
+void M_MPScoreboard(void);
+/* [3DS] Display > Blood: red or green (as Doom 64 EX offers); rendering only, kept by the platform */
+int  I_GreenBlood(void);
+void I_GreenBloodToggle(void);
+#else
+#define M_TOUCHRECT(i, x0, y0, x1, y1, k)
+#endif
+/* [3DS] stereoscopic 3D (STEREO3D ports): a tagged no-op telling the platform's interpreter the depth layer of what
+   follows: the world (per-vertex depth), the sky (at infinity), the weapon, a backdrop picture behind the text drawn
+   over it, the title logo in front; everything else (HUD, text, menus) sits at the screen plane. No-op elsewhere. */
+enum { RS_SCREEN, RS_WORLD, RS_SKY, RS_WEAPON, RS_BACKDROP, RS_LOGO };
+#ifdef STEREO3D
+#define R_STEREOMARK(l) { GFX1->words.w0 = (u32)G_NOOP << 24; GFX1->words.w1 = 0x53544500 | (l); GFX1++; }
+#else
+#define R_STEREOMARK(l)
+#endif
+extern fixed_t r_viewxscale;   /* [3DS] widescreen view-space x scale (r_main.c); FRACUNIT on N64 */
 
 typedef struct
 {

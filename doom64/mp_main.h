@@ -74,6 +74,9 @@ typedef struct
     /* settings v10 (i_settings.c copies everything before ctf from a v9 save) */
     int ctf;            /* Capture the Flag: the menu's fourth game mode (with teamplay; red and blue only) */
     int capturelimit;   /* CTF: captures that end the level, 0 = none; default 5 */
+    /* settings v11 (i_settings.c copies everything before spawnprotect from a v10 save) */
+    int spawnprotect;   /* Spawn Protection DM flag: seconds of invulnerability after every (re)spawn, 0-10, both
+                           modes; it ends early when the player fires. Default 0 (off) */
 } mpsettings_t;
 
 typedef struct
@@ -111,6 +114,16 @@ extern boolean  playerstartset[MAXPLAYERS];
 extern int      mp_levelstarttic;   /* for time limit */
 extern int      mp_showfps;
 extern boolean  mp_inlevel;
+int     MP_CoopArtifacts(void);             /* co-op: the demon keys anyone has found this game */
+void    MP_CoopShare(player_t *player, int card, int artflag, const char *what);
+                                            /* co-op: one player's new key (card >= 0) or demon key (artflag) to all */
+void    MP_CoopRestore(player_t *p);        /* co-op spawn: the game's demon keys back */
+void    MP_WrapText(char *out, int outsize, const char *in, int maxchars);   /* word-wrap for the message line */
+void    MP_SpawnProtect(player_t *p);       /* Spawn Protection: invulnerable for a while after a (re)spawn */
+void    MP_SpawnProtectEnd(player_t *p, boolean keeppower);   /* firing ends it; a sphere's power is kept */
+boolean MP_MessageLocked(player_t *pl);    /* a CTF announcement or a killfeed line holds the message line */
+void    MP_Obituary(mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage);
+                                            /* the killfeed: a player's death, to every player's message line */
 extern int      mp_fragwinner;      /* -1 or player who hit the frag limit */
 extern mobj_t   emptymobj;
 void    MP_TexRect(int x1, int y1, int x2, int y2, int tile, int s, int t, int dsdx, int dtdy, int mode);
@@ -129,6 +142,8 @@ extern int vp_x, vp_y, vp_w, vp_h;
 #define MSG_RED         1
 #define MSG_BLUE        2
 #define MSG_WHITE       3
+#define MSG_PLAYER(p)   (4 + (p))   /* 4..7: that player's colour (their team's in team modes; killfeed names) */
+#define MSG_ISCODE(c)   ((c) >= MSG_RED && (c) <= MSG_PLAYER(3))
 /* Player Collision DM flag (mpsettings.playercollision, MPRULE_*): do players block each other in this game? */
 #define MP_PLAYERCOLLIDE() (!MP_ACTIVE() || (mpsettings.playercollision & (MP_DM() ? MPRULE_DM : MPRULE_COOP)))
 #define PLAYERNUM(p)    ((int)((p) - players))
@@ -167,15 +182,25 @@ void    G_PlayerFinishLevel(int player);
 void    P_Telefrag(mobj_t *thing, fixed_t x, fixed_t y);
 void    MP_Telefrag(mobj_t *thing);
 
-/* debug log hooks: no-ops in this build (the development builds log over a flashcart's USB port) */
+/* i_debuglog.c: USB debug log (make DEBUG_USB=1) */
+#ifdef USB_DEBUG
+void    I_DebugInit(void);
+void    I_DebugLog(const char *fmt, ...);
+void    I_DebugFrame(int vbls, int tics);
+#else
 #define I_DebugInit()           ((void)0)
 #define I_DebugLog(...)         ((void)0)
 #define I_DebugFrame(v, t)      ((void)0)
+#endif
 
 /* [MP] Per-player options (pause menu): this machine's local splitscreen humans each have their own stick
    sensitivity, brightness and sound volume, saved in EEPROM. Single player, demos, attract bot matches and the
    networked ports' single local view ([LOCAL], mp_localplayer >= 0) keep the global Options values. */
+#ifdef MENU_TOUCH
+#define MP_PERPLAYER()  0   /* [3DS] one player per console: the ordinary pause menu, on the touch screen */
+#else
 #define MP_PERPLAYER()  (MP_ACTIVE() && !mp_attract && mp_localplayer < 0 && !demoplayback)
+#endif
 extern int mp_sensitivity[MAXPLAYERS];  /* 0..100, like M_SENSITIVITY */
 extern int mp_brightness[MAXPLAYERS];   /* 0..100, like brightness */
 extern int mp_sfxvolume[MAXPLAYERS];    /* 0..100, like SfxVolume */
@@ -220,6 +245,7 @@ void    CTF_Ticker(void);                   /* MP_Ticker */
 boolean CTF_IsFlag(mobj_t *mo);
 int     CTF_Carrying(int p);                /* team of the flag p carries, or -1 */
 boolean CTF_StartTeamOk(int start, int p);  /* may p spawn at deathmatch start 'start'? */
+void    CTF_MapOverrides(void);            /* per-map CTF item changes, before the randomizer */
 boolean CTF_MessageLocked(player_t *pl);    /* a CTF announcement holds the message line */
 int     CTF_FlagValue(int p, mobj_t *mo);   /* bots: worth of a flag to p */
 int     CTF_CarriedFlagLump(int p);         /* HUD: sprite lump of the flag p carries, or -1 */

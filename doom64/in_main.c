@@ -252,12 +252,14 @@ void IN_Stop(void) // 80004DB0
 {
 	S_StopMusic();
 
+#ifndef SAVEGAMES /* [3DS] no Controller Pak: the pause menu saves games */
     if (IN_UsePassword())
     {
         if (EnableExpPak) {
             MiniLoop(M_SavePakStart,M_SavePakStop,M_SavePakTicker,M_SavePakDrawer);
         }
     }
+#endif
 
     I_WIPE_FadeOutScreen();
 }
@@ -522,9 +524,9 @@ static void IN_DrawPlayers(void)
     {
         p = in_order[i];
         x = MP_DM() ? 40 : 24;
-        ST_DrawString(x, IN_ROWY(i), mp_colornames[p], text_alpha | mp_textcolors[p]);
+        ST_DrawString(x, IN_ROWY(i), MP_PlayerName(p), text_alpha | mp_textcolors[p]);
         if (playerisbot[p] && MP_DM()) /* co-op: no room beside the three columns */
-            ST_DrawString(x + (SCREEN_WD - 2 * ST_GetCenterTextX((byte *)mp_colornames[p])) + 10, IN_ROWY(i), "bot", grey);
+            ST_DrawString(x + (SCREEN_WD - 2 * ST_GetCenterTextX((byte *)MP_PlayerName(p))) + 10, IN_ROWY(i), "bot", grey);
 
         if (MP_DM())
         {
@@ -560,7 +562,9 @@ void IN_Drawer(void) // 80005164
     gDPSetFillColor(GFX1++, GPACK_RGBA5551(0,0,0,0) << 16 | GPACK_RGBA5551(0,0,0,0)) ;
     gDPFillRectangle(GFX1++, 0, 0, SCREEN_WD-1, SCREEN_HT-1);
 
+	R_STEREOMARK(RS_BACKDROP);
 	M_DrawBackground(63, 25, 128, "EVIL");
+	R_STEREOMARK(RS_SCREEN);
 
 	ST_DrawString(-1, 20, MP_MapName(gamemap), PACKRGBA(255, 255, 255, text_alpha));
 

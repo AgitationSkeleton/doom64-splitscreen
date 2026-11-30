@@ -13,6 +13,46 @@ void R_RenderSwitch(seg_t *seg, int texture, int topOffset, int color);
 
 void R_RenderPlane(leaf_t *leaf, int numverts, int zpos, int texture, int xpos, int ypos, int color);
 
+#ifdef MENU_TOUCH
+/* [3DS] Display > Blood: Green: the blood sprite's palette with red and green swapped (RGBA5551 entries, big-endian
+   as the TLUT loads them). Each blood frame carries its own palette, and the display list is read only after the
+   whole frame is built, so every source palette keeps its own green copy (one shared buffer gave every splat on
+   screen the last palette written): R_GREENPALS of them, reused round-robin, each checked against its source so a
+   lump moved or replaced in the zone is converted again. Stable copies also let the texture cache keep hitting. */
+#define R_GREENPALS 32
+static struct { const void *src; int n; u8 orig[512], green[512]; } r_greenpal[R_GREENPALS];
+static int r_greennext;
+
+static void *R_GreenPalette(void *pal, int n)
+{
+    const u8 *p = (const u8 *)pal;
+    int i, k;
+    for (k = 0; k < R_GREENPALS; k++)
+    {
+        if (r_greenpal[k].src != pal || r_greenpal[k].n != n)
+            continue;
+        for (i = 0; i < n * 2 && r_greenpal[k].orig[i] == p[i]; i++) ;
+        if (i == n * 2)
+            return r_greenpal[k].green;
+    }
+
+    k = r_greennext;
+    r_greennext = (r_greennext + 1) % R_GREENPALS;
+    for (i = 0; i < n; i++)
+    {
+        int c = (p[i * 2] << 8) | p[i * 2 + 1];
+        int r5 = (c >> 11) & 31, g5 = (c >> 6) & 31;
+        c = (c & 0x003f) | (g5 << 11) | (r5 << 6);
+        r_greenpal[k].green[i * 2] = (u8)(c >> 8);
+        r_greenpal[k].green[i * 2 + 1] = (u8)c;
+    }
+    D_memcpy(r_greenpal[k].orig, (void *)p, n * 2);
+    r_greenpal[k].src = pal;
+    r_greenpal[k].n = n;
+    return r_greenpal[k].green;
+}
+#endif
+
 void R_RenderThings(subsector_t *sub);
 void R_RenderLaser(mobj_t *thing);
 void R_RenderPSprites(void);
@@ -811,6 +851,7 @@ void R_RenderPlane(leaf_t *leaf, int numverts, int zpos, int texture, int xpos, 
 
 void R_RenderThings(subsector_t *sub) // 80028248
 {
+    boolean inverted = false;   /* [MP] the inverted combiner is set (an invulnerable player) */
     byte *data;
     byte *src;
     byte *paldata;
@@ -888,6 +929,25 @@ void R_RenderThings(subsector_t *sub) // 80028248
 
             gDPSetPrimColorD64(GFX1++, 0, vissprite_p->sector->lightlevel, thing->alpha);
 
+            {   /* [MP] invulnerable players look inverted to everyone else, flashing as the power runs out like the
+                   holder's own screen does */
+                int inv = thing->player ? thing->player->powers[pw_invulnerability] : 0;
+                boolean want = (inv >= 61 || (inv & 8)) && inv > 0;
+                if (want != inverted)
+                {
+                    gDPPipeSync(GFX1++);
+                    if (want)
+                    {
+                        gDPSetCombineMode(GFX1++, G_CC_D64INV1, G_CC_D64INV2);
+                    }
+                    else
+                    {
+                        gDPSetCombineMode(GFX1++, G_CC_D64COMB07, G_CC_D64COMB08);
+                    }
+                    inverted = want;
+                }
+            }
+
             data = W_CacheLumpNum(lump, PU_CACHE, dec_jag);
 
             compressed = ((spriteN64_t*)data)->compressed;
@@ -942,6 +1002,10 @@ void R_RenderThings(subsector_t *sub) // 80028248
                     paldata = (src + ((spriteN64_t*)data)->cmpsize);
                 }
 
+#ifdef MENU_TOUCH
+                if (thing->type == MT_BLOOD && I_GreenBlood())
+                    paldata = R_GreenPalette(paldata, 256);
+#endif
                 // Load Palette Data (256 colors)
                 gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b , 1, paldata);
 
@@ -965,6 +1029,12 @@ void R_RenderThings(subsector_t *sub) // 80028248
                 tilew >>= 1;
 
                 // Load Palette Data (16 colors)
+#ifdef MENU_TOUCH
+                if (thing->type == MT_BLOOD && I_GreenBlood())
+                    gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b , 1,
+                                       R_GreenPalette(src + ((spriteN64_t*)data)->cmpsize, 16));
+                else
+#endif
                 gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b , 1, (src + ((spriteN64_t*)data)->cmpsize));
 
                 gDPTileSync(GFX1++);
@@ -1073,6 +1143,11 @@ void R_RenderThings(subsector_t *sub) // 80028248
             vissprite_p = vissprite_p->next;
         }
 
+        if (inverted)
+        {
+            gDPPipeSync(GFX1++);
+            gDPSetCombineMode(GFX1++, G_CC_D64COMB07, G_CC_D64COMB08);
+        }
         globallump = -1;
 
         gDPPipeSync(GFX1++);

@@ -291,8 +291,12 @@ void P_NewChaseDir (mobj_t *actor) // 80010ED0
 	}
 	else
 	{
-		for (tdir=DI_SOUTHEAST ; (int)tdir >= (int)DI_EAST;tdir--)
+		/* [3DS] an int counter: ARM EABI compilers store dirtype_t in one unsigned byte, so tdir-- from DI_EAST (0)
+		   wrapped to 255 and this loop never ended (the title map froze when a monster had nowhere to go) */
+		int t;
+		for (t = DI_SOUTHEAST; t >= (int)DI_EAST; t--)
 		{
+			tdir = (dirtype_t)t;
 			if (tdir!=turnaround)
 			{
 				actor->movedir =tdir;

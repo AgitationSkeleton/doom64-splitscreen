@@ -93,9 +93,11 @@ void D_DrawLegal(void) // 8002B644
 
     M_DrawBackground(27, 74, text_alpha, "USLEGAL");
 
+#ifndef SAVEGAMES   /* [3DS] no Controller Pak: games are saved from the pause menu */
     if (FilesUsed > -1) {
         ST_DrawString(-1, 200, "hold \x8d to manage pak", text_alpha | 0xffffff00);
     }
+#endif
 
     I_DrawFrame();
 }
@@ -140,6 +142,7 @@ void D_SplashScreen(void) // 8002B988
         MiniLoop(NULL, NULL,D_WarningTicker,D_DrawWarning);
     }
 
+#ifndef SAVEGAMES /* [3DS] games are saved to the console's own save files: no Controller Pak */
     /* */
     /* Check if the n64 controller Pak is connected */
     /* */
@@ -152,6 +155,7 @@ void D_SplashScreen(void) // 8002B988
         last_ticon = 0;
         MiniLoop(NULL, NULL, D_NoPakTicker, D_DrawNoPak);
     }
+#endif
 
     /* */
     /* show the legals screen */
@@ -272,6 +276,9 @@ void D_OpenControllerPak(void) // 8002BE28
 {
     unsigned int oldbuttons;
 
+#ifdef SAVEGAMES
+    return; /* [3DS] no Controller Pak: START only skips the legal screen */
+#endif
     oldbuttons = I_GetControllerData();
 
     if (((oldbuttons & 0xffff0000) == PAD_START) && (I_CheckControllerPak() == 0))

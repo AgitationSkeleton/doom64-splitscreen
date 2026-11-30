@@ -40,13 +40,25 @@ void D_DoomMain(void) // 800027C0
     D_memset(oldticbuttons, 0, sizeof(oldticbuttons));
 
     MP_InitMapInfo(); // [MP] map names/music/episodes (MPINFO lump)
-    I_DebugInit();    // [MP] debug log hook (a no-op in this build)
+    I_DebugInit();    // [MP] USB debug log (DEBUG_USB builds only)
     I_LoadSettings(); // [MP] settings from the cartridge EEPROM
+#ifdef PAD_FIXEDLAYOUT
+    M_FixedPadLayout(); // [3DS] the platform's own control schemes produce Default 1 pad words
+#endif
 
+#ifdef MENU_NETLOBBY
+    /* [3DS] a network session started from the menu restarts the game: no logos or title map, straight to the menu */
+    if (!I_NetFreshSession())
+#endif
     D_SplashScreen();
 
     while(true)
     {
+#ifdef MENU_NETLOBBY
+        if (I_NetFreshSession())
+            exit = ga_exit;
+        else
+#endif
         exit = D_TitleMap();
 
         if(exit != ga_exit)

@@ -233,6 +233,11 @@ void G_RunGame (void) // 80004794
 
 	while (1)
 	{
+#ifdef SAVEGAMES
+        /* [3DS] a saved game to load: a new single player game on its map and skill; P_Start loads the rest */
+        if (G_LoadPending())
+            G_InitNew(G_LoadSkill(), G_LoadMap(), gt_single);
+#endif
         /* load a level */
         G_DoLoadLevel ();
 

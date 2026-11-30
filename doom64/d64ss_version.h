@@ -2,5 +2,5 @@
    Kept equal to tools/patcher/version.py by scripts/release.py (bump writes both, check compares them). */
 #ifndef D64SS_VERSION_H
 #define D64SS_VERSION_H
-#define D64SS_VERSION "1.0.2"
+#define D64SS_VERSION "1.1.0"
 #endif
