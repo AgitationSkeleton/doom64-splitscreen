@@ -20,7 +20,7 @@ extern int DefaultConfiguration[MP_NUMPRESETS][13];
 static u32 S_ChecksumLen(void *s, int len);
 
 #define SETTINGS_MAGIC   0x44363453  /* 'D64S' */
-#define SETTINGS_VERSION 11  /* 2: + sp_autorun (single-player autorun kept apart from MP player 1)
+#define SETTINGS_VERSION 12  /* 2: + sp_autorun (single-player autorun kept apart from MP player 1)
                                 3: same layout; the default preset became Modern 2 (see the migration below)
                                 4: same layout; multiplayer player 1 also defaults to Modern 2, not Options
                                 5: + mpsettings.dmexit, suicidefrags, dmweapons, dmpowerups, dmtriggerfix
@@ -33,7 +33,8 @@ static u32 S_ChecksumLen(void *s, int len);
                                 8: + mpsettings.teamplay, team[] (Team Deathmatch)
                                 9: + mpsettings.mutator
                                10: + mpsettings.ctf, capturelimit (Capture the Flag)
-                               11: + mpsettings.spawnprotect (Spawn Protection) */
+                               11: + mpsettings.spawnprotect (Spawn Protection)
+                               12: + greenblood (Display > Blood, after mp_sfxvolume) */
 #define EEP_BYTES        512         /* EEPROM 4K */
 
 typedef struct
@@ -54,6 +55,7 @@ typedef struct
     int          mp_sensitivity[MAXPLAYERS];     /* v5 */
     int          mp_brightness[MAXPLAYERS];      /* v5 */
     int          mp_sfxvolume[MAXPLAYERS];       /* v5 */
+    int          greenblood;     /* v12: Display > Blood green (the N64's; the ports keep their own) */
     u32          checksum;
 } settings_t;
 
@@ -194,6 +196,22 @@ typedef struct
 
 /* version 1 had no sp_autorun either: same layout up to autorun[], then the checksum */
 #define SETTINGS_V1_SIZE (sizeof(settings_v4_t) - sizeof(int))
+
+#ifdef _ULTRA64
+/* [N64] Display > Blood (r_phase3.c draws green blood): kept here with the other options, saved when the menu
+   closes. The ports keep theirs in their own platform files. */
+boolean i_greenblood = false;   /* global so tests can watch it */
+
+int I_GreenBlood(void)
+{
+    return i_greenblood;
+}
+
+void I_GreenBloodToggle(void)
+{
+    i_greenblood = !i_greenblood;
+}
+#endif
 
 static u64 eep_image[EEP_BYTES / 8];    /* what the EEPROM currently holds (8-byte blocks) */
 static boolean eep_present = false;
@@ -538,14 +556,17 @@ static boolean I_MigrateToV10(settings_t *s)
     return true;
 }
 
-/* Version 10 -> today's layout: mpsettings_t gained spawnprotect at its end. A v10 record is today's with
-   mpsettings_t cut before spawnprotect: the header, the shorter mpsettings_t, then the same tail (checksum last). */
+/* version 11: today's layout without greenblood (the checksum followed mp_sfxvolume) */
+#define SETTINGS_V11_SIZE ((int)(long)&((settings_t *)0)->greenblood + 4)
+
+/* Version 10 -> today's layout: mpsettings_t gained spawnprotect at its end. A v10 record is v11's with
+   mpsettings_t cut before spawnprotect: the header, the shorter mpsettings_t, then v11's tail (checksum last). */
 #define MPSETTINGS_V10_SIZE ((int)(long)&((mpsettings_t *)0)->spawnprotect)
 static boolean I_MigrateV10(settings_t *s)
 {
     static settings_t o;
     int head = (int)((u8 *)&s->mp - (u8 *)s);
-    int tail = (int)sizeof(settings_t) - head - (int)sizeof(mpsettings_t);   /* includes the checksum */
+    int tail = SETTINGS_V11_SIZE - head - (int)sizeof(mpsettings_t);   /* v11's: includes the checksum */
     int oldsize = head + MPSETTINGS_V10_SIZE + tail;
     u8 *src = (u8 *)&o, *dst = (u8 *)s;
     u32 sum;
@@ -576,6 +597,39 @@ static boolean I_MigrateToV11(settings_t *s)
         return false;
 
     s->mp.spawnprotect = 0;
+    s->version = SETTINGS_VERSION;
+    s->checksum = S_Checksum(s);
+    I_DebugLog("[d64ss] settings: migrated v%d to v%d", oldver, SETTINGS_VERSION);
+    return true;
+}
+
+/* Version 11 -> today's layout: greenblood came in before the checksum. A v11 record is today's cut at greenblood,
+   with its checksum there. */
+static boolean I_MigrateV11(settings_t *s)
+{
+    u32 sum;
+
+    D_memcpy(&sum, (u8 *)s + SETTINGS_V11_SIZE - 4, 4);
+    if (s->size != SETTINGS_V11_SIZE || sum != S_ChecksumLen(s, SETTINGS_V11_SIZE - 4))
+        return false;
+    s->size = sizeof(settings_t);
+    return true;
+}
+
+/* Versions 1-11 -> 12: red blood. */
+static boolean I_MigrateToV12(settings_t *s)
+{
+    int oldver = s->version;
+
+    if (oldver == 11)
+    {
+        if (!I_MigrateV11(s))
+            return false;
+    }
+    else if (!I_MigrateToV11(s))
+        return false;
+
+    s->greenblood = 0;
     s->version = SETTINGS_VERSION;
     s->checksum = S_Checksum(s);
     I_DebugLog("[d64ss] settings: migrated v%d to v%d", oldver, SETTINGS_VERSION);
@@ -669,7 +723,7 @@ static boolean S_ValidRecord(settings_t *s)
     if (oldver == SETTINGS_VERSION)
         return s->size == sizeof(settings_t) && s->checksum == S_Checksum(s);
     if (oldver >= 1 && oldver < SETTINGS_VERSION)
-        return I_MigrateToV11(s);
+        return I_MigrateToV12(s);
     return false;
 }
 
@@ -703,6 +757,9 @@ static void S_Fill(settings_t *s)
         s->mp_brightness[i] = mp_brightness[i];
         s->mp_sfxvolume[i] = mp_sfxvolume[i];
     }
+#ifdef MENU_BLOOD
+    s->greenblood = I_GreenBlood();
+#endif
 }
 
 #ifdef MENU_NETLOBBY
@@ -824,6 +881,9 @@ void I_LoadSettings(void)
         mp_sfxvolume[i] = S_Clamp100(s->mp_sfxvolume[i]);
     }
     sp_autorun = s->sp_autorun;
+#ifdef _ULTRA64
+    i_greenblood = s->greenblood != 0;
+#endif
 
 #ifdef XPAD
     /* [Xbox] settings saved before the Xbox preset existed hold Modern 2, the N64 default, which does not fit the

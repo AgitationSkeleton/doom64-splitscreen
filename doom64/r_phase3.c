@@ -19,8 +19,13 @@ void R_RenderPlane(leaf_t *leaf, int numverts, int zpos, int texture, int xpos, 
    whole frame is built, so every source palette keeps its own green copy (one shared buffer gave every splat on
    screen the last palette written): R_GREENPALS of them, reused round-robin, each checked against its source so a
    lump moved or replaced in the zone is converted again. Stable copies also let the texture cache keep hitting. */
+#ifdef _ULTRA64
+#define R_GREENPALS 8      /* [N64] the blood sprite has a handful of frames; RAM is scarcer */
+#else
 #define R_GREENPALS 32
-static struct { const void *src; int n; u8 orig[512], green[512]; } r_greenpal[R_GREENPALS];
+#endif
+static struct { const void *src; int n; u8 orig[512], green[512]; } r_greenpal[R_GREENPALS]
+    __attribute__((aligned(8)));   /* [N64] the RDP loads a TLUT from an 8-byte aligned address */
 static int r_greennext;
 
 static void *R_GreenPalette(void *pal, int n)
@@ -1031,11 +1036,15 @@ void R_RenderThings(subsector_t *sub) // 80028248
                 // Load Palette Data (16 colors)
 #ifdef MENU_BLOOD
                 if (thing->type == MT_BLOOD && I_GreenBlood())
+                {
                     gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b , 1,
                                        R_GreenPalette(src + ((spriteN64_t*)data)->cmpsize, 16));
+                }
                 else
 #endif
-                gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b , 1, (src + ((spriteN64_t*)data)->cmpsize));
+                {
+                    gDPSetTextureImage(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_16b , 1, (src + ((spriteN64_t*)data)->cmpsize));
+                }
 
                 gDPTileSync(GFX1++);
                 gDPSetTile(GFX1++, G_IM_FMT_RGBA, G_IM_SIZ_4b, 0, 256, G_TX_LOADTILE, 0, 0, 0, 0, 0, 0, 0);

@@ -7,6 +7,13 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-04
+
+### Added
+
+- Options > Display > Blood: red or green, as on the 3DS and Xbox versions. The choice is saved on the cartridge
+  with the other settings; settings saved by an earlier version carry over, with red blood.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added
@@ -205,7 +212,8 @@ DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it
 - Deathmatch dropping most sounds; one pain grunt per player at a time.
 - Features > Warp to Level crashing on 16-character map names.
 
-[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.1...v1.0.2

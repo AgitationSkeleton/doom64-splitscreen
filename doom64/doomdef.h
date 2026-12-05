@@ -1424,9 +1424,9 @@ void M_MPScoreboard(void);
 #else
 #define M_TOUCHRECT(i, x0, y0, x1, y1, k)
 #endif
-/* Display > Blood: red or green (as Doom 64 EX offers); rendering only, kept by the platform. The 3DS (MENU_TOUCH)
-   and the Xbox (MENU_BLOOD) offer it. */
-#if defined(MENU_TOUCH) && !defined(MENU_BLOOD)
+/* Display > Blood: red or green (as Doom 64 EX offers); rendering only, kept by the platform. The 3DS (MENU_TOUCH),
+   the Xbox (MENU_BLOOD) and the N64 (in the cartridge EEPROM settings, i_settings.c) offer it. */
+#if (defined(MENU_TOUCH) || defined(_ULTRA64)) && !defined(MENU_BLOOD)
 #define MENU_BLOOD
 #endif
 #ifdef MENU_BLOOD

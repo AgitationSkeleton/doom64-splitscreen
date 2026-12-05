@@ -308,7 +308,7 @@ menuitem_t Menu_Display[7] =
 };
 #elif defined(MENU_BLOOD)
 #define DISPLAYITEMS 7
-menuitem_t Menu_Display[7] =     /* [Xbox] the TV menu with Blood */
+menuitem_t Menu_Display[7] =     /* [Xbox, N64] the TV menu with Blood */
 {
     {  9, 102, 60 },    // Brightness
     { 32, 102, 100},    // Center Display
@@ -1812,7 +1812,7 @@ int M_MenuTicker(void) // 80007E0C
                     break;
 
 #ifdef MENU_BLOOD
-                case 62: // Blood [3DS, Xbox]: red or green, the platform's setting
+                case 62: // Blood [3DS, Xbox, N64]: red or green, the platform's setting
                     if (!M_MINE()) break;   /* [3DS] another console's pause menu */
                     if (truebuttons || ((buttons & (PAD_LEFT|PAD_RIGHT)) && !(oldbuttons & (PAD_LEFT|PAD_RIGHT))))
                     {
@@ -2408,7 +2408,7 @@ void M_DisplayDrawer(void) // 80009884
             text = mp_showfps ? "On" : "Off";
         }
 #ifdef MENU_BLOOD
-        else if (casepos == 62) // Blood: [3DS, Xbox]
+        else if (casepos == 62) // Blood: [3DS, Xbox, N64]
         {
             text = I_GreenBlood() ? "Green" : "Red";
         }
