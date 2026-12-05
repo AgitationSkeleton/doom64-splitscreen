@@ -7,6 +7,37 @@ ships, so a new engine build always means a new version. Each section becomes th
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
+### Added
+
+- Splitscreen pause menu for every player at once: while the game is paused, each player has the pause menu in
+  their own view with their own cursor and changes their own settings (autorun, preset, stick, brightness, sound
+  volume) from their own controller at the same time. Resume, Restart and Quit act for everyone. Before, only the
+  player who paused had a menu.
+- Quarter-screen views (3 and 4 players) show a short kill message ("Green killed Red.") that fits the view.
+
+### Fixed
+
+- Co-op: keys and other items lying on the same spot could not all be picked up. Doom 64 picks up one item per
+  move, and a key that stays for the other players hid whatever lay under it. On MAP03 the blue key, rocket launcher,
+  soul sphere and red key share one spot, so the red key could never be taken. Items that a player already has and
+  that stay for the others (keys; weapons with Weapon Stay) are now passed over, so the items underneath can be
+  picked up. This applies to every map.
+- Co-op: an item's pickup trigger now runs when the first player takes it, as in single player. Before, items that
+  stay (keys, Weapon Stay weapons) never ran their trigger (MAP03's rocket launcher, MAP01's blue key).
+- Co-op: standing on a key you already have no longer picks it up again every tic, which turned the screen solid
+  yellow.
+- Splitscreen: when a player switched their automap to the line map, the other players' views turned into
+  wireframe. The line map's lines are now drawn without changing how the rest of the frame is drawn.
+- Capture the Flag: a flag whose base was on a weapon or another item could not be taken (LIMEWAR's Twelve-Gauge
+  Terrace, Slime Time and Satan's Coney Island Disco Palace). Items on a base are now moved aside onto the same floor
+  at the start of the map.
+- Pressing next or previous weapon at the end of the weapon list no longer lowers and raises the weapon in hand (the
+  Unmaker "switched" to itself).
+- Menus: holding the stick on a left/right option now changes it once instead of every tic.
+- A level listed in MPINFO but missing from the WAD no longer crashes the game; it is left out of the level list.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added
@@ -174,7 +205,8 @@ DOOM64-RE. Bring your own Doom 64 (USA) ROM; the patcher builds the game from it
 - Deathmatch dropping most sounds; one pain grunt per player at a time.
 - Features > Warp to Level crashing on 16-character map names.
 
-[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/AgitationSkeleton/doom64-splitscreen/compare/v1.0.0...v1.0.1

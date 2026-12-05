@@ -69,9 +69,9 @@ mapset it is from (Doom 64, LIMEWAR or Brutal Doom 64).
   the "Limewar" episode). Included in the patcher and on by default.
 - **Brutal Doom 64 deathmatch maps** (optional): the patcher can convert the nine deathmatch maps of
   [Brutal Doom 64](https://www.moddb.com/mods/brutal-doom-64) from your own copy (maps 60-68). They are not included.
-- **Per-player pause menu.** Start pauses everyone, but the menu opens in the pausing player's view and only their
-  controller drives it. Every view shows the scores (by team in team games); each player sets their own autorun,
-  control preset, stick sensitivity, brightness and sound volume.
+- **Per-player pause menu.** Start pauses everyone, and every player gets the pause menu in their own view, driven
+  by their own controller, all at once. Every view shows the scores (by team in team games); each player sets their
+  own autorun, control preset, stick sensitivity, brightness and sound volume.
 - **Attract mode**: the title screen plays live four-bot LIMEWAR matches instead of the recorded demos.
 - **Controls**: the original Doom 64 layouts plus two modern presets; Modern 2 is the default for every player.
 - Settings are saved to the cartridge EEPROM. A fixed 30 Hz simulation, PSX Doom's co-op and deathmatch rules
